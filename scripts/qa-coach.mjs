@@ -24,7 +24,7 @@ const telegram = route => route.fulfill({ status: 200, contentType: "text/html",
 
 async function analyze(page, clip) {
  await page.setInputFiles("#file-input", clip);
- await page.selectOption("#fps", "15");
+ await page.click("#menu"); await page.selectOption("#fps", "15"); await page.click("#menu-close");
  await page.click("#analyze");
  await page.waitForFunction(() => !window.__sportCoach.busy() && (window.__sportCoach.report() || !document.getElementById("error").hidden), null, { timeout: 900000, polling: 500 });
  // Several people in the frame: the app asks who the athlete is; keep its suggestion.
@@ -70,6 +70,8 @@ if (only !== "phone") {
  assert.match(await page.textContent("#coach-host"), /Разбор для: Тест Тестов/);
  assert.equal(await page.evaluate(() => location.hash), "", "the name is not left in the address bar");
  const report = await analyze(page, clips.boxing);
+ assert.ok(await page.isVisible("#report-button"), "the Report button appears after the analysis");
+ await page.click("#report-button");
  await page.waitForSelector(".coach-panel [data-open=web]:not([disabled])");
  assert.equal(await page.locator(".coach-panel [data-open]").count(), 2, "computer: Telegram Desktop and web Telegram");
  await page.click(".coach-panel details summary");
@@ -118,6 +120,7 @@ if (only !== "computer") {
  await page.evaluate(() => localStorage.setItem("sport-coach-lang", "en")); await page.reload();
  assert.match(await page.textContent("#coach-host"), /My progress/);
  const report = await analyze(page, clips.rg);
+ await page.click("#report-button");
  await page.waitForSelector(".coach-panel [data-open=tme]:not([disabled])");
  assert.equal(await page.locator(".coach-panel [data-open]").count(), 1, "phone: one button");
  await page.locator(".coach-panel").screenshot({ path: path.join(out, "phone-panel.png") });

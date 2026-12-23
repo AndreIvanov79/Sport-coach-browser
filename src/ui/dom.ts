@@ -16,7 +16,7 @@ export function valueWithUnit(v: number | null | undefined, u: string, digits = 
 export function download(blob: Blob, name: string): void { const url = URL.createObjectURL(blob), a = document.createElement("a"); a.href = url; a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(url), 3000); }
 export function toast(message: string): void { const el = $("toast"); el.textContent = message; el.hidden = false; clearTimeout((toast as unknown as { timer: number }).timer); (toast as unknown as { timer: number }).timer = window.setTimeout(() => el.hidden = true, 4500); }
 const ICONS: Record<string, string> = {
- upload: "<path d=\"M12 16V4m-5 5 5-5 5 5M4 16v4h16v-4\"/>", camera: "<rect x=\"3\" y=\"6\" width=\"13\" height=\"13\" rx=\"3\"/><path d=\"m16 10 5-3v12l-5-3\"/>",
+ upload: "<path d=\"M12 16V4m-5 5 5-5 5 5M4 16v4h16v-4\"/>", menu: "<path d=\"M4 7h16M4 12h16M4 17h16\"/>", camera: "<rect x=\"3\" y=\"6\" width=\"13\" height=\"13\" rx=\"3\"/><path d=\"m16 10 5-3v12l-5-3\"/>",
  play: "<path d=\"m9 5 11 7-11 7Z\"/>", history: "<path d=\"M3 12a9 9 0 1 0 3-7M3 3v5h5m4-1v6l4 2\"/>", shield: "<path d=\"m12 3 8 3v6c0 5-8 9-8 9S4 17 4 12V6Z\"/><path d=\"m8 12 3 3 5-6\"/>",
  chart: "<path d=\"M4 4v16h17M7 15l4-5 4 3 5-8\"/>", arrow: "<path d=\"M4 12h16m-6-6 6 6-6 6\"/>", close: "<path d=\"m6 6 12 12M6 18 18 6\"/>", check: "<path d=\"m5 12 4 4L19 6\"/>",
  settings: "<path d=\"M4 7h16M4 17h16\"/><circle cx=\"9\" cy=\"7\" r=\"3\" fill=\"currentColor\"/><circle cx=\"16\" cy=\"17\" r=\"3\" fill=\"currentColor\"/>", download: "<path d=\"M12 3v13m-5-5 5 5 5-5M4 17v4h16v-4\"/>",

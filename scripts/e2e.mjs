@@ -22,16 +22,20 @@ const cases = JSON.parse(await fs.readFile(casesFile, "utf8"));
 const executablePath = arg("chrome", undefined), extra = (arg("chrome-args", "") || "").split(" ").filter(Boolean);
 const browser = await chromium.launch({ executablePath, headless: true, args: ["--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream", "--ignore-gpu-blocklist", "--enable-unsafe-swiftshader", ...extra] });
 const results = [], external = [];
+// Settings live in the menu (☰): open it, change, close it, as a person would.
+const inMenu = async (page, run) => { await page.click("#menu"); await page.waitForSelector("#drawer.open"); await run(); await page.click("#menu-close"); };
 for (const c of cases) {
  const context = await browser.newContext({ viewport: { width: 1360, height: 900 }, locale: c.lang ?? "ru-RU" });
  const page = await context.newPage(), errors = [];
  page.on("pageerror", e => errors.push(String(e))); page.on("console", m => { if (m.type() === "error" && !/^(INFO|W\d+|I\d+):|XNNPACK|TensorFlow Lite/.test(m.text())) errors.push(m.text()); });
  page.on("request", r => { if (!r.url().startsWith(origin) && !r.url().startsWith("blob:") && !r.url().startsWith("data:")) external.push(r.url()); });
  await page.goto(origin + "/" + c.sport + "/pwa/?e2e" + (process.env.E2E_CPU ? "&cpu" : ""));
- if (c.lang) await page.selectOption("#lang", c.lang);
  await page.setInputFiles("#file-input", path.join(fixtures, c.file));
- await page.selectOption("#exercise", c.exercise ?? "auto"); await page.selectOption("#fps", String(c.fps ?? 15));
- if (c.model) await page.selectOption("#model", c.model);
+ await inMenu(page, async () => {
+  if (c.lang) await page.selectOption("#lang", c.lang);
+  await page.selectOption("#exercise", c.exercise ?? "auto"); await page.selectOption("#fps", String(c.fps ?? 15));
+  if (c.model) await page.selectOption("#model", c.model);
+ });
  const started = Date.now();
  await page.click("#analyze");
  await page.waitForFunction(() => !window.__sportCoach.busy() && (window.__sportCoach.report() || !document.getElementById("error").hidden), null, { timeout: 600000 });
@@ -43,12 +47,15 @@ for (const c of cases) {
  if (process.argv.includes("--dump")) await fs.writeFile(path.join(out, c.name + ".report.json"), await page.evaluate(() => JSON.stringify(window.__sportCoach.report())));
  const text = await page.locator("#report-section").innerText().catch(() => "");
  const rawKeys = [...text.matchAll(/\b(?:f|s|sd|m|md|rg\.el|ex|exn|app|report|sum)\.[a-z][\w.]*\b/g)].map(m => m[0]).filter(k => !/\.(mp4|webm|json|csv)$/.test(k));
+ // The report is one tap away from the video: the "Report" button appears when it is ready.
+ if (r.samples) { await page.click("#report-button"); await page.waitForTimeout(300); }
  await page.screenshot({ path: path.join(out, c.name + ".png"), fullPage: true });
+ if (r.samples) { await page.click("#view-back"); await page.waitForTimeout(200); }
  if (!results.length && r.samples) {
   // Full screen must cover the video AND the skeleton layer (the browser's own video fullscreen shows the bare video).
   await page.click("#fullscreen"); await page.waitForTimeout(600);
   const fsState = await page.evaluate(() => ({ el: document.fullscreenElement?.id ?? null, canvas: document.getElementById("pose-overlay").clientWidth, view: innerWidth }));
-  if (fsState.el !== "video-wrap" || fsState.canvas !== fsState.view) errors.push("fullscreen: " + JSON.stringify(fsState));
+  if (fsState.el !== "player-section" || fsState.canvas !== fsState.view) errors.push("fullscreen: " + JSON.stringify(fsState));
   await page.keyboard.press("KeyF"); await page.waitForTimeout(300);
  }
  if (!r.error) r.pickerAuto = pickerAuto;

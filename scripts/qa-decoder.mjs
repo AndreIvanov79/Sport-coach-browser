@@ -36,7 +36,7 @@ async function run(name, setup, midway = false) {
  await page.setInputFiles("#file-input", clip);
  await page.waitForTimeout(1500);
  const errorAfterOpen = await page.evaluate(() => document.getElementById("error").hidden ? null : document.getElementById("error").textContent);
- await page.selectOption("#fps", "15");
+ await page.click("#menu"); await page.selectOption("#fps", "15"); await page.click("#menu-close");
  await page.click("#analyze");
  if (midway) { await page.waitForTimeout(2500); assert.ok(await page.evaluate(() => window.__dropout()), name + ": no analysis video to interrupt"); }
  await page.waitForFunction(() => !window.__sportCoach.busy() && (window.__sportCoach.report() || !document.getElementById("error").hidden), null, { timeout: 600000 });

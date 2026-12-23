@@ -76,6 +76,8 @@ const VIDEO_CSS = { blur: "#player,#live-video{filter:blur(14px) brightness(.62)
 const STORE_CSS = VIDEO_CSS + "#update-banner,#toast{display:none!important}*{scroll-behavior:auto!important;caret-color:transparent!important}";
 
 const LAYOUTS = { desktop: { viewport: { width: 1280, height: 800 }, scale: "css", size: "1280x800" }, phone: { viewport: { width: 360, height: 640 }, scale: "device", size: "1080x1920" } };
+// Settings are in the menu; store pictures must not show it open, so they are set directly.
+const setSelect = (page, selector, value) => page.evaluate(([sel, v]) => { const el = document.querySelector(sel); el.value = v; el.dispatchEvent(new Event("change", { bubbles: true })); }, [selector, String(value)]);
 async function scrollTo(page, selector) {
  await page.evaluate(sel => { const el = sel && document.querySelector(sel); window.scrollTo(0, el ? el.getBoundingClientRect().top + scrollY - 16 : 0); }, selector);
  await page.waitForTimeout(300);
@@ -112,11 +114,11 @@ for (const sport of sports) {
   await page.screenshot({ path: f, type: "jpeg", quality: 92, scale: LAYOUTS[layout].scale });
   count[layout] = (count[layout] ?? 0) + 1;
  };
- for (const lang of langs) { await page.selectOption("#lang", lang); for (const layout of Object.keys(LAYOUTS)) await capture(layout, lang, 1, () => scrollTo(page, null)); }
+ for (const lang of langs) { await setSelect(page, "#lang", lang); for (const layout of Object.keys(LAYOUTS)) await capture(layout, lang, 1, () => scrollTo(page, null)); }
  await page.setViewportSize(LAYOUTS.desktop.viewport);
  await page.setInputFiles("#file-input", file);
- await page.selectOption("#exercise", clip.exercise ?? "auto"); await page.selectOption("#fps", String(clip.fps ?? 15));
- if (clip.model) await page.selectOption("#model", clip.model).catch(() => {});
+ await setSelect(page, "#exercise", clip.exercise ?? "auto"); await setSelect(page, "#fps", clip.fps ?? 15);
+ if (clip.model) await setSelect(page, "#model", clip.model).catch(() => {});
  const started = Date.now();
  await page.click("#analyze");
  await page.waitForFunction(() => !window.__sportCoach.busy() && (window.__sportCoach.report() || !document.getElementById("error").hidden), null, { timeout: 1800000, polling: 1000 });
@@ -127,14 +129,15 @@ for (const sport of sports) {
  await page.evaluate(at => { const v = document.getElementById("player"); v.pause(); v.currentTime = Math.min(at, v.duration - .1); }, clip.at ?? 1);
  await page.waitForTimeout(1500);
  for (const lang of langs) {
-  await page.selectOption("#lang", lang); await page.waitForTimeout(400);
+  await setSelect(page, "#lang", lang); await page.waitForTimeout(400);
   for (const layout of Object.keys(LAYOUTS)) {
    // The player in the app's own full screen: video, skeleton and joint angles.
    await capture(layout, lang, 2, async () => { await page.click("#fullscreen"); await page.waitForTimeout(900); });
    await page.evaluate(() => document.fullscreenElement && document.exitFullscreen()); await page.waitForTimeout(500);
-   await capture(layout, lang, 3, () => scrollTo(page, "#report-section"));
+   await capture(layout, lang, 3, async () => { await page.click("#report-button"); await scrollTo(page, "#report-section"); });
    await capture(layout, lang, 4, () => scrollTo(page, "#report-section .report-grid"));
    await capture(layout, lang, 5, () => scrollTo(page, "#report-section .score-panel, #report-section .table-panel, #report-section .graph-panel"));
+   await page.click("#view-back"); await page.waitForTimeout(300);
   }
  }
  done.push(`${sport}: ${Object.entries(count).map(([k, v]) => v + " " + k).join(", ")} screenshots`);
