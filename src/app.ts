@@ -11,7 +11,7 @@ import { PEOPLE, drawLandmarks, drawMini, drawPose, videoBox } from "./ui/overla
 import { renderReport } from "./ui/report-view.ts";
 import { renderHistory } from "./ui/history-view.ts";
 import { LiveSession } from "./ui/live.ts";
-import { canChoose, currentCandidate, pickAthlete } from "./ui/picker.ts";
+import { canChoose, clearFrames, currentCandidate, seedAt, type Pin } from "./ui/picker.ts";
 import { personGeometry } from "./core/track.ts";
 import { idle, refreshPwaTexts, setupPwa } from "./ui/pwa.ts";
 import { bindFullscreen } from "./ui/fullscreen.ts";
@@ -38,6 +38,8 @@ if (workout) {
 const saveSettings = () => { if (workout) return; try { localStorage.setItem(SETTINGS, JSON.stringify(settings)); } catch { /* ignore */ } };
 let file: File | null = null, objectUrl: string | null = null, report: Report | null = null, controller: AbortController | null = null;
 let durationOverride: number | undefined, frameLoop = 0, live: LiveSession | null = null, playhead: ((time: number) => void) | null = null;
+// A tap on the athlete in the paused video, before or after the analysis (several people in the frame).
+let pin: Pin | null = null, picking = false;
 let source: Report["source"] = "file", view: "analysis" | "report" | "live" | "history" = "analysis";
 document.documentElement.style.setProperty("--accent", profile.accent);
 if (workout?.lang) setLang(workout.lang, false);
@@ -101,7 +103,8 @@ app.innerHTML = `
  <div class="stage" id="stage">
   <input type="file" id="file-input" accept="video/*" hidden><input type="file" id="attach-input" accept="video/*" hidden>
   <button class="dropzone" id="dropzone"><div class="motion-art" aria-hidden="true"><svg viewBox="0 0 240 140" fill="none"><ellipse cx="120" cy="117" rx="76" ry="9" stroke="currentColor" opacity=".15"/><path d="M51 43v-15h15m108 0h15v15M51 86v15h15m108 0h15V86" stroke="currentColor" opacity=".4"/><g stroke="currentColor" stroke-width="3" stroke-linecap="round"><circle cx="128" cy="29" r="9"/><path d="m125 43-14 29 28 20 17 25m-45-45-27 25-22 14m56-57 26 10 21-21m-40 0-27 8-16-15"/></g><g fill="currentColor"><circle cx="111" cy="72" r="4"/><circle cx="139" cy="92" r="4"/><circle cx="84" cy="97" r="4"/><circle cx="144" cy="64" r="4"/><circle cx="98" cy="51" r="4"/></g></svg></div><strong data-i18n="app.drop"></strong><span data-i18n="app.dropOr"></span><small data-i18n="app.formats"></small></button>
-  <div class="video-wrap" id="player-section" tabindex="0" hidden><video id="player" controls playsinline preload="metadata"></video><canvas id="pose-overlay" aria-hidden="true"></canvas><div class="pick-layer" id="pick-layer"></div><span class="video-label" id="video-label"></span></div>
+  <div class="video-wrap" id="player-section" tabindex="0" hidden><video id="player" controls playsinline preload="metadata"></video><canvas id="pose-overlay" aria-hidden="true"></canvas><div class="pick-layer" id="pick-layer"></div><div class="athlete-pin" id="athlete-pin" hidden><span data-i18n="pick.pin"></span></div><span class="video-label" id="video-label"></span></div>
+  <div class="stage-hint" id="pick-hint" hidden>${icon("user", 16)}<span id="pick-hint-text"></span><button class="text-button" id="pick-cancel" type="button" data-i18n="app.cancel"></button></div>
   <section class="stage-progress" id="progress-section" hidden aria-live="polite"><canvas id="progress-mini" aria-hidden="true"></canvas><div class="progress-body"><div><strong id="progress-title"></strong><span id="progress-percent">0%</span></div><progress id="progress" max="1" value="0"></progress><div class="progress-bottom"><span id="progress-detail"></span><button class="text-button" id="cancel" data-i18n="app.cancel"></button></div></div></section>
  </div>
  <div class="notice error" id="error" role="alert" hidden></div>
@@ -117,6 +120,7 @@ app.innerHTML = `
    <button class="icon-button" id="step-back" type="button" data-i18n-aria="app.stepBack">${icon("prev", 16)}</button><button class="icon-button" id="step-fwd" type="button" data-i18n-aria="app.stepFwd">${icon("next", 16)}</button>
    <label class="chip-toggle"><input type="checkbox" id="show-skeleton" checked><span data-i18n="app.skeleton"></span></label>
    <label class="chip-toggle"><input type="checkbox" id="show-angles" checked><span data-i18n="app.angles"></span></label>
+   <button class="chip-toggle chip-button" id="pick-mode" type="button" aria-pressed="false" data-i18n-aria="ctl.athlete">${icon("user", 14)}<span data-i18n="ctl.athlete"></span></button>
    <button class="icon-button" id="fullscreen" type="button" data-i18n-aria="app.fullscreen">${icon("expand", 18)}</button>
   </div>
   <p class="controls-note" id="file-label"></p>
@@ -140,7 +144,6 @@ app.innerHTML = `
 <main class="view page" id="history-view" hidden><div class="eyebrow" data-i18n="history.eyebrow"></div><h1 data-i18n="nav.history"></h1><p class="section-intro" data-i18n="history.intro"></p><div id="history-list"></div></main>
 
 <dialog id="info-dialog"><button class="dialog-close" id="close-info" data-i18n-aria="app.close">${icon("close")}</button><div id="info-content"></div></dialog>
-<dialog id="picker-dialog" class="wide"><div class="eyebrow" data-i18n="picker.eyebrow"></div><h2 data-i18n="picker.title"></h2><p class="muted" id="picker-text"></p><div class="picker-stage"><canvas id="picker-frame"></canvas><canvas id="picker-canvas"></canvas></div><div class="picker-bar"><button class="icon-button" id="picker-prev">${icon("prev", 16)}</button><span id="picker-time" class="mini"></span><button class="icon-button" id="picker-next">${icon("next", 16)}</button><span class="grow"></span><button class="text-button" id="picker-cancel" data-i18n="app.cancel"></button><button class="small-button" id="picker-confirm" data-i18n="picker.confirm"></button></div></dialog>
 <div id="update-banner" class="update-banner" role="status" hidden></div>
 <div id="toast" class="toast" role="status" hidden></div>`;
 const player = $<HTMLVideoElement>("player"), overlay = $<HTMLCanvasElement>("pose-overlay");
@@ -196,7 +199,8 @@ function setFile(next: File, recordedDuration?: number, keepReport = false) {
  if (next.size > 1024 * 1024 * 1024) { fail(new Error(t("err.tooBig"))); return; }
  stopOverlay(); if (objectUrl) URL.revokeObjectURL(objectUrl);
  file = next; durationOverride = recordedDuration; objectUrl = URL.createObjectURL(next); playerRetries = 0; player.removeAttribute("poster");
- if (!keepReport) { report = null; source = "file"; }
+ if (!keepReport) { report = null; source = "file"; pin = null; }
+ setPicking(false);
  player.src = objectUrl; player.load(); $("dropzone").hidden = true; $("player-section").hidden = false; $("error").hidden = true;
  const meta = next.name + " · " + (next.size / 1048576).toFixed(1) + " MB"; $("file-label").textContent = meta; $("source-meta").textContent = meta;
  applyI18n(); updateControls(); if (keepReport && report) { startOverlay(); renderCurrent(); }
@@ -235,7 +239,12 @@ function suspendPlayer(): () => Promise<void> {
   player.removeAttribute("poster");
  };
 }
-watchFrozenFrames(player);
+// When the browser stops presenting the player's frames, say so instead of a silently flickering picture.
+let stallNoted = "";
+watchFrozenFrames(player, event => {
+ if (event === "gave-up") { toast(t("app.videoStuck")); return; }
+ if (event === "reload" && stallNoted !== objectUrl) { stallNoted = objectUrl ?? ""; toast(t("app.videoStalled")); }
+});
 const choose = () => { if (!controller) $<HTMLInputElement>("file-input").click(); };
 $("source-file").onclick = choose; $("dropzone").onclick = choose; $("menu-file").onclick = () => { closeMenu(); choose(); };
 $<HTMLInputElement>("file-input").onchange = event => { const input = event.target as HTMLInputElement; if (input.files?.[0]) setFile(input.files[0]); input.value = ""; };
@@ -287,7 +296,7 @@ function pickLayer(sample: Report["samples"][number] | undefined) {
   b.style.left = (box.ox + g.minX * sx - pad) + "px"; b.style.top = (box.oy + g.minY * sy - pad) + "px";
   b.style.width = ((g.maxX - g.minX) * sx + 2 * pad) + "px"; b.style.height = ((g.maxY - g.minY) * sy + 2 * pad) + "px";
   b.innerHTML = "<span>" + esc(t("player.pickThis")) + "</span>"; b.setAttribute("aria-label", t("player.pickThis"));
-  b.onclick = event => { event.stopPropagation(); chooseAthlete({ index, candidate: k }); };
+  b.onclick = event => { event.stopPropagation(); setPicking(false); chooseAthlete({ index, candidate: k }); };
   layer.appendChild(b);
  });
 }
@@ -295,11 +304,46 @@ function chooseAthlete(seed: Seed) {
  const r = report; if (!r) return;
  report = makeReport({ ...r, seed, elapsedMs: r.elapsedMs }); renderCurrent(); toast(t("app.athleteChanged"));
 }
-async function choosePerson(auto: boolean) {
- const r = report; if (!r || !file || !canChoose(r)) return;
- const seed = await pickAthlete(r, player, auto);
- if (seed && report === r) chooseAthlete(seed);
+/**
+ * "Athlete" under the video. Before the analysis: pause and tap the athlete; the analysis then follows that person
+ * from the start. After it: the other people found in the frame are outlined; a tap recomputes the report at once
+ * (the video is not processed again). No dialog and no second copy of the video, which froze the player on some
+ * computers.
+ */
+function setPicking(on: boolean) {
+ picking = on && !!file && !controller;
+ $("pick-mode").setAttribute("aria-pressed", String(picking || (!report && !!pin)));
+ $("pick-hint").hidden = !picking;
+ $("pick-layer").classList.toggle("picking", picking && !report);
+ if (picking) {
+  player.pause();
+  if (report) {
+   const s = currentSample();
+   if (!(s?.candidates && s.candidates.length > 1)) { const f = clearFrames(report)[0]; if (f !== undefined) player.currentTime = report.samples[f].time; }
+   $("pick-hint-text").textContent = t(canChoose(report) ? "pick.after" : "pick.single");
+  } else $("pick-hint-text").textContent = t("pick.before");
+ }
+ placePin();
 }
+function placePin() {
+ const el = $("athlete-pin"), vw = player.videoWidth, vh = player.videoHeight;
+ const show = !!pin && !report && !!file && !!vw && player.paused && Math.abs(player.currentTime - pin.time) < .35;
+ el.hidden = !show; if (!show) return;
+ const box = videoBox(overlay, vw, vh);
+ el.style.left = (box.ox + pin!.x * box.w) + "px"; el.style.top = (box.oy + pin!.y * box.h) + "px";
+}
+$("pick-mode").onclick = () => setPicking(!picking);
+$("pick-cancel").onclick = () => setPicking(false);
+$("pick-layer").addEventListener("click", event => {
+ if (!picking || report) return;
+ const vw = player.videoWidth, vh = player.videoHeight; if (!vw || !vh) return;
+ const rect = overlay.getBoundingClientRect(), box = videoBox(overlay, vw, vh);
+ const x = (event.clientX - rect.left - box.ox) / box.w, y = (event.clientY - rect.top - box.oy) / box.h;
+ if (x < 0 || x > 1 || y < 0 || y > 1) return;
+ pin = { time: player.currentTime, x, y }; setPicking(false); toast(t("pick.pinned"));
+});
+for (const type of ["pause", "play", "seeked", "loadedmetadata"]) player.addEventListener(type, placePin);
+window.addEventListener("resize", placePin);
 function startOverlay() {
  stopOverlay();
  const tick = () => {
@@ -333,7 +377,7 @@ function seek(time: number) { if (!file) return; show("analysis"); player.pause(
 const PHASES: Record<string, string> = { open: "progress.open", model: "progress.model", frames: "progress.frames" };
 async function runAnalysis(target: File, src: Report["source"]) {
  if (controller) return; if (view !== "analysis") show("analysis"); player.pause(); stopOverlay(); report = null; playhead = null; $("error").hidden = true;
- controller = new AbortController(); updateControls(); $("progress-section").hidden = false;
+ setPicking(false); controller = new AbortController(); updateControls(); $("progress-section").hidden = false;
  const fps = settings.fps, threshold = settings.threshold / 100, exercise = settings.exercise, model = models.find(m => m.id === settings.model) ?? models[0];
  const base = { sport: profile.id, exercise, fileName: target.name, fps, threshold, modelId: model.id, source: src, fileSize: target.size, fileModified: target.lastModified };
  const aspect = { value: 1 }, resume = suspendPlayer();
@@ -343,9 +387,12 @@ async function runAnalysis(target: File, src: Report["source"]) {
    if (p.sample) { aspect.value = p.sample.width / Math.max(1, p.sample.height); $("progress-detail").textContent = t("progress.detail", { time: formatTime(p.sample.time), people: p.sample.people ?? 0 }); drawMini($<HTMLCanvasElement>("progress-mini"), p.sample.candidates?.[0], aspect.value, profile.accent); }
   } });
   await resume();
-  report = makeReport({ ...base, ...data }); source = src; renderCurrent(); reportReady();
-  // Several people found: ask right away who the athlete is instead of hiding the choice in the report.
-  if (file && canChoose(report)) setTimeout(() => void choosePerson(true), 300);
+  report = makeReport({ ...base, ...data }); source = src;
+  // The athlete tapped before the analysis: follow that person from the start (the samples keep everyone found).
+  const seed = pin ? seedAt(report, pin) : null, missed = !!pin && !seed;
+  if (seed) report = makeReport({ ...base, ...data, seed });
+  renderCurrent();
+  reportReady(missed ? t("pick.notFound") : file && canChoose(report) && !seed ? t("app.severalPeople") : undefined);
  } catch (error) {
   if (error instanceof AnalysisAborted) {
    const partial = error.partial;
@@ -378,7 +425,7 @@ function renderCurrent() {
  const canPick = !!file && canChoose(r); choosable = canPick; pickKey = "";
  const api = renderReport($("report-section"), r, {
   hasVideo: () => !!file, seek, save, json: exportJson, csv: exportCsv, attach: () => $<HTMLInputElement>("attach-input").click(),
-  pickAthlete: canPick ? () => void choosePerson(false) : null,
+  pickAthlete: canPick ? () => { show("analysis"); setPicking(true); } : null,
   reanalyze: r.source === "live" && file ? () => void runAnalysis(file!, "camera") : null
  });
  playhead = api.playhead;
@@ -395,9 +442,9 @@ function renderCurrent() {
  updateControls();
 }
 /** The report waits behind the "Report" button (it no longer pushes the video off the screen). */
-function reportReady() {
+function reportReady(note?: string) {
  const b = $("report-button"); b.classList.remove("ready"); void b.offsetWidth; b.classList.add("ready");
- toast(t("app.reportReady"));
+ toast(note ?? t("app.reportReady"));
 }
 $<HTMLInputElement>("attach-input").onchange = async event => {
  const input = event.target as HTMLInputElement, next = input.files?.[0]; input.value = ""; if (!next || !report) return;
@@ -434,7 +481,10 @@ function closeMenu() {
 }
 $("menu").onclick = () => drawer.classList.contains("open") ? closeMenu() : openMenu();
 $("menu-close").onclick = closeMenu; backdrop.onclick = closeMenu;
-document.addEventListener("keydown", event => { if (event.key === "Escape" && drawer.classList.contains("open")) { closeMenu(); $<HTMLButtonElement>("menu").focus(); } });
+document.addEventListener("keydown", event => {
+ if (event.key !== "Escape") return;
+ if (drawer.classList.contains("open")) { closeMenu(); $<HTMLButtonElement>("menu").focus(); } else if (picking) setPicking(false);
+});
 async function showHistory() {
  show("history");
  await renderHistory($("history-list"), profile.id, {

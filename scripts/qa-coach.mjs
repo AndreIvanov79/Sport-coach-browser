@@ -29,7 +29,7 @@ async function analyze(page, clip) {
  await page.waitForFunction(() => !window.__sportCoach.busy() && (window.__sportCoach.report() || !document.getElementById("error").hidden), null, { timeout: 900000, polling: 500 });
  // Several people in the frame: the app asks who the athlete is; keep its suggestion.
  await page.waitForTimeout(1200);
- if (await page.isVisible("#picker-dialog")) { await page.click("#picker-confirm"); await page.waitForTimeout(500); }
+ // Several people: no dialog any more, the analysed person is the auto pick.
  const report = await page.evaluate(() => { const r = window.__sportCoach.report(); return r && { id: r.id, sport: r.sport, strikes: r.strikes?.length ?? null, events: r.rg?.events.length ?? null, scalars: r.scalars.map(s => s.id), findings: r.findings.map(f => f.code) }; });
  assert.ok(report, "analysis finished: " + await page.textContent("#error"));
  return report;

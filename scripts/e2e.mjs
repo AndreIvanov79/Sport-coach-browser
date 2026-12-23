@@ -39,10 +39,10 @@ for (const c of cases) {
  const started = Date.now();
  await page.click("#analyze");
  await page.waitForFunction(() => !window.__sportCoach.busy() && (window.__sportCoach.report() || !document.getElementById("error").hidden), null, { timeout: 600000 });
- // Several people: the "who is the athlete" dialog opens by itself right after the analysis.
+ // No dialog after the analysis any more: several people are announced, the athlete is chosen on the video.
  await page.waitForTimeout(700);
- const pickerAuto = await page.evaluate(() => document.getElementById("picker-dialog").open);
- if (pickerAuto) { await page.click("#picker-cancel"); await page.waitForTimeout(200); }
+ const pickerAuto = await page.evaluate(() => !!document.querySelector("dialog[open]"));
+ if (pickerAuto) errors.push("a dialog opened by itself after the analysis");
  const r = await page.evaluate(() => { const x = window.__sportCoach.report(); if (!x) return { error: document.getElementById("error").textContent }; return { samples: x.samples.length, duration: x.duration, decode: x.decode, coverage: x.coverage, people: x.athlete.people, selection: x.athlete.selection, lost: x.athlete.lostFrames, view: x.view.kind, driver: x.driver, cycles: x.cycles.length, findings: x.findings.map(f => f.code + (f.focus ? "*" : "")), model: document.getElementById("model")?.value, pickButton: !!document.getElementById("pick-athlete"), pickerAuto: false, scalars: Object.fromEntries(x.scalars.filter(s => s.value !== null).map(s => [s.id, Math.round(s.value * 100) / 100])), exercise: x.exerciseInfo ? { detected: x.exerciseInfo.detected, status: x.exerciseInfo.status, candidates: x.exerciseInfo.candidates } : null, strikes: x.strikes?.length ?? null, events: x.rg ? x.rg.events.map(e => e.action + ":" + e.element + "@" + e.peak.toFixed(1) + (e.turns ? "x" + e.turns : "") + (e.hold !== null ? " hold " + e.hold.toFixed(2) : "")) : null, score: x.rg ? { d: x.rg.score.d.value, e: x.rg.score.e.total, review: x.rg.score.e.review, mode: x.rg.score.mode } : null }; });
  if (process.argv.includes("--dump")) await fs.writeFile(path.join(out, c.name + ".report.json"), await page.evaluate(() => JSON.stringify(window.__sportCoach.report())));
  const text = await page.locator("#report-section").innerText().catch(() => "");

@@ -123,7 +123,7 @@ for (const sport of sports) {
  await page.click("#analyze");
  await page.waitForFunction(() => !window.__sportCoach.busy() && (window.__sportCoach.report() || !document.getElementById("error").hidden), null, { timeout: 1800000, polling: 1000 });
  await page.waitForTimeout(800);
- if (await page.evaluate(() => document.getElementById("picker-dialog").open)) { await page.click("#picker-cancel"); await page.waitForTimeout(300); }
+
  if (!(await page.evaluate(() => !!window.__sportCoach.report()))) { console.warn(sport + ": analysis failed: " + await page.textContent("#error")); await context.close(); continue; }
  console.log(`${sport}: analysed in ${Math.round((Date.now() - started) / 1000)} s`);
  await page.evaluate(at => { const v = document.getElementById("player"); v.pause(); v.currentTime = Math.min(at, v.duration - .1); }, clip.at ?? 1);
