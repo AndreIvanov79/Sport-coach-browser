@@ -47,7 +47,7 @@ async function seekTo(video: HTMLVideoElement, target: number, draw: () => void,
  if (Math.abs(video.currentTime - target) > 1e-4) { const sought = waitFor(video, "seeked", signal); video.currentTime = target; await sought; }
  draw(); return target;
 }
-export async function analyzeVideo(file: File, options: { fps: number; signal: AbortSignal; model: ModelInfo; durationOverride?: number; decode?: "auto" | "seek"; progress: (p: Progress) => void }): Promise<AnalysisResult> {
+export async function analyzeVideo(file: File, options: { fps: number; signal: AbortSignal; model: ModelInfo; durationOverride?: number; decode?: "auto" | "seek"; /** Time of each pose detection, ms (test page). */ timing?: (ms: number) => void; progress: (p: Progress) => void }): Promise<AnalysisResult> {
  const started = performance.now(), url = URL.createObjectURL(file), host = document.createElement("div");
  // Kept in the document (tiny, transparent) so browsers present frames and fire requestVideoFrameCallback.
  host.style.cssText = "position:fixed;right:0;bottom:0;width:2px;height:2px;overflow:hidden;opacity:.01;pointer-events:none;z-index:-1";
@@ -118,7 +118,8 @@ export async function analyzeVideo(file: File, options: { fps: number; signal: A
    if (samples.length && time <= samples[samples.length - 1].time + 1e-6) continue;
    const bitmap = await createImageBitmap(canvas);
    if (options.signal.aborted) { bitmap.close(); throw abortError(); }
-   const poses = await engine.detect(bitmap, time * 1000), px = poses.length ? lookPixels(lookCanvas, canvas, canvas.width, canvas.height) : null;
+   const t0 = performance.now(), poses = await engine.detect(bitmap, time * 1000); options.timing?.(performance.now() - t0);
+   const px = poses.length ? lookPixels(lookCanvas, canvas, canvas.width, canvas.height) : null;
    const sample: Sample = { time, width, height, landmarks: poses[0] ?? [], candidates: poses, looks: px ? sampleLooks(px, poses) : undefined, people: poses.length, reason: poses.length ? undefined : "no-pose" };
    samples.push(sample);
    options.progress({ phase: "frames", fraction: Math.min(1, (index + 1) / count), sample });

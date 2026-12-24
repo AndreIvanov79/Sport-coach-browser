@@ -10,3 +10,4 @@ public/icon.svg
 android/
 *.keystore
 *.jks
+lab/models/

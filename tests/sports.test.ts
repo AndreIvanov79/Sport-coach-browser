@@ -3,12 +3,13 @@ import assert from "node:assert/strict";
 import { makeReport } from "../src/core/report.ts";
 import { rank } from "../src/core/findings.ts";
 import { evaluate, metricsOnly } from "../src/sports/fitness.ts";
+import { combinations } from "../src/sports/punches.ts";
 import { extensionEvents, rotationExtent } from "../src/sports/boxing.ts";
 import { recognise, rgFrames, scoreRoutine, splitDeduction } from "../src/sports/rg.ts";
 import { buildBody } from "../src/core/body.ts";
 import { trackAthlete } from "../src/core/track.ts";
 import type { Landmark, Metric, RgEvent } from "../src/types.ts";
-import { pose, samples } from "./fixtures.ts";
+import { hide, pose, samples } from "./fixtures.ts";
 const m = (id: string, min: number, max: number): Metric => ({ id, unit: "deg", value: (min + max) / 2, min, max, coverage: 1, series: [] });
 test("exercise predicates: a squat geometry matches squat only", () => {
  const metrics = [m("leftKnee", 70, 175), m("rightKnee", 72, 176), m("leftHip", 80, 175), m("rightHip", 85, 176), m("leftElbow", 150, 170), m("rightElbow", 150, 170), m("leftShoulder", 10, 30), m("rightShoulder", 10, 30)];
@@ -28,6 +29,23 @@ test("strike detection needs extension and retraction", () => {
  assert.equal(extensionEvents(punch, t).length, 4);
  const raise = t.map(x => Math.min(170, 70 + x * 200));
  assert.equal(extensionEvents(raise, t).length, 0, "arm raised and kept is not a strike");
+});
+/** A side view facing right: the hand's reach from the shoulder (torso lengths) and its height, the other arm at guard. */
+const sideArm = (reach: number, dy = .02, elbowDrop = .05) => {
+ const lm = pose(), at = (k: number, x: number, y: number) => { lm[k] = { ...lm[k], x, y }; };
+ at(11, .52, .25); at(12, .48, .25); at(13, .52 + reach * .125, .25 + elbowDrop); at(15, .52 + reach * .25, .25 + dy * .25); at(14, .5, .34); at(16, .56, .24); at(27, .6, .86); at(28, .4, .86);
+ return lm;
+};
+test("punches: the far arm hidden between punches still counts; a resting or hidden arm does not", () => {
+ const fps = 30, r = (s: ReturnType<typeof samples>) => makeReport({ sport: "boxing", exercise: "auto", fileName: "b.mp4", samples: s, fps, threshold: .65, elapsedMs: 1, duration: 4 }).strikes!;
+ const jabs = r(samples(fps * 4, fps, (_, x) => { const ph = x % 1; return ph > .3 && ph < .55 ? sideArm(.95 - Math.abs(ph - .42) * 2) : hide(sideArm(.3), 13, 15); }));
+ assert.equal(jabs.length, 4); assert.ok(jabs.every(s => s.side === "l" && s.kind === "straight" && s.hand === "lead" && s.combo === undefined));
+ assert.equal(r(samples(fps * 4, fps, () => hide(sideArm(.9), 13, 15))).length, 0, "never seen");
+ assert.equal(r(samples(fps * 4, fps, () => sideArm(.9))).length, 0, "held out, not thrown");
+});
+test("combinations: strikes with short pauses", () => {
+ const at = (...v: number[]) => v.map(time => ({ time }));
+ assert.deepEqual(combinations(at(0, .3, .9, 2, 4, 4.5)).map(c => c.length), [3, 2]);
 });
 test("rotation extent ignores jitter and glitches", () => {
  const t = Array.from({ length: 31 }, (_, i) => i / 30);

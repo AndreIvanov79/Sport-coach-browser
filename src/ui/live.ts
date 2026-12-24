@@ -6,7 +6,7 @@ import { personGeometry, type Geo } from "../core/track.ts";
 import { blendLook, lookDistance, lookPixels, sampleLooks, type Look, type Pixels } from "../core/appearance.ts";
 import { metricsFor } from "../core/series.ts";
 import { detectCycles, inferInverted, pickDriver } from "../core/cycles.ts";
-import { extensionEvents } from "../sports/boxing.ts";
+import { countPunches } from "../sports/boxing.ts";
 import { speechLang, t } from "../i18n/index.ts";
 import { prepare, drawLandmarks, videoBox } from "./overlay.ts";
 import { $, formatTime, toast } from "./dom.ts";
@@ -112,7 +112,7 @@ export class LiveSession {
    this.count = d ? detectCycles(d.metric.series, body.times, ex?.inverted ?? inferInverted(d.metric.series)).length : 0;
   } else if (sport === "boxing") {
    const metrics = metricsFor(body, ["leftElbow", "rightElbow"]);
-   this.count = metrics.reduce((a, m) => a + extensionEvents(m.series, body.times).length, 0);
+   this.count = countPunches(body, metrics[0].series, metrics[1].series);
   } else { this.count = 0; }
   $("live-count").textContent = sport === "rg" ? "—" : String(this.count);
   if (this.count > this.lastCount) { this.lastCount = this.count; this.speak(String(this.count)); }

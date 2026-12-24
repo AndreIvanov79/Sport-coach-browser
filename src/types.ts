@@ -43,6 +43,8 @@ export type Rep = {
 export type Strike = {
  index: number; time: number; side: 'l' | 'r'; limb: 'arm' | 'leg';
  extension: number | null; velocity: number | null; guard: number | null; rotation: number | null; standingKnee: number | null;
+ /** Seen from the side a hook looks like a straight punch, so 'straight' means 'straight or hook'. */ kind?: 'straight' | 'uppercut';
+ hand?: 'lead' | 'rear'; /** Number of the combination the strike belongs to. */ combo?: number;
 };
 export type RgAction = 'leap' | 'balance' | 'rotation' | 'flexibility';
 export type RgEvent = {

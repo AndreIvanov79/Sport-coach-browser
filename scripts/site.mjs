@@ -73,6 +73,10 @@ await fs.copyFile("site/site.css", out + "/site.css");
 for (const page of ["privacy", "terms"]) await fs.writeFile(out + "/" + page + "/index.html", fill(await fs.readFile("site/" + page + ".html", "utf8"), config));
 // Diagnostic page for the Telegram Mini App ↔ browser hand-off (coach-lite SPEC, section 3); not linked, noindex.
 await fs.mkdir(out + "/tg-test", { recursive: true }); await fs.copyFile("site/tg-test.html", out + "/tg-test/index.html");
+// Test page that compares pose models (npm run lab); not linked, noindex. Uses the boxing app's MediaPipe files.
+if (await fs.access("dist/pose-lab/site.html").then(() => true, () => false)) {
+ await fs.cp("dist/pose-lab", out + "/pose-lab", { recursive: true }); await fs.rename(out + "/pose-lab/site.html", out + "/pose-lab/index.html");
+}
 await fs.writeFile(out + "/index.html", landing());
 await fs.writeFile(out + "/404.html", notFound());
 await fs.writeFile(out + "/.nojekyll", "");

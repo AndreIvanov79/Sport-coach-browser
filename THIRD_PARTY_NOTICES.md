@@ -2,6 +2,7 @@
 
 - MediaPipe Tasks Vision 0.10.32: Google, Apache-2.0, as declared in its package metadata. The upstream license is included in licenses/mediapipe-Apache-2.0.txt.
 - Pose Landmarker Lite float16 v1: Google MediaPipe pretrained model. Original source URL and exact SHA-256 are in assets-lock.json. See the provider's model information and terms before redistribution.
+- Test page /pose-lab/ only: ONNX Runtime Web 1.23.2, Microsoft, MIT; RTMPose-s (body7, 256x192), OpenMMLab MMPose, Apache-2.0. Source URL and SHA-256 are in scripts/lab.mjs.
 - Vite: MIT. TypeScript: Apache-2.0. Playwright: Apache-2.0. These are build/test dependencies.
 - UI, icons and diagrams are created in code; no external fonts or remote visual assets.
 

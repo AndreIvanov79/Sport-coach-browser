@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; connect-src 'self' blob: data:; img-src 'self' blob: data:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; object-src 'none'">
+<!--BASE-->
+<link rel="icon" href="data:,">
+<title>Сравнение моделей</title>
+<style>
+:root{color-scheme:dark}*{box-sizing:border-box}body{margin:0;background:#121619;color:#e9eeeb;font:16px/1.45 system-ui,sans-serif}
+main{max-width:860px;margin:auto;padding:16px}h1{font-size:22px;margin:4px 0}p{margin:8px 0;color:#a9b5b2}
+.stage{position:relative;background:#000;border-radius:12px;overflow:hidden;height:min(58vh,560px);margin:12px 0}.stage video,.stage canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}.stage canvas{pointer-events:none}.stage.pick canvas{pointer-events:auto;cursor:crosshair}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0}button,.file{font:inherit;min-height:44px;padding:0 16px;border-radius:10px;border:1px solid #3a4649;background:#1c2427;color:inherit;cursor:pointer;display:inline-flex;align-items:center}button.main{background:#ffb49b;color:#1b1210;border-color:#ffb49b;font-weight:600}button[aria-pressed=true]{border-color:#ffb49b;color:#ffb49b}button:disabled{opacity:.45;cursor:default}
+input[type=number]{font:inherit;width:84px;min-height:44px;background:#1c2427;color:inherit;border:1px solid #3a4649;border-radius:10px;padding:0 10px}input[type=file]{position:absolute;opacity:0;width:1px;height:1px}input[type=file]:focus-visible+span{outline:2px solid #ffb49b}
+progress{width:100%;height:10px;accent-color:#ffb49b}.scroll{overflow-x:auto}table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}th,td{text-align:left;padding:8px 10px;border-bottom:1px solid #2b3538;vertical-align:top}th{color:#a9b5b2;font-weight:500}
+.hits{display:flex;flex-wrap:wrap;gap:6px}.hits button{min-height:36px;padding:0 10px;font-size:14px}#status{min-height:24px;color:#e9eeeb}[hidden]{display:none!important}
+</style>
+</head>
+<body><main>
+<h1>MediaPipe и RTMPose на одном видео</h1>
+<p>Видео остаётся на устройстве. Проверка идёт в два прохода, лучше взять ролик до 30 секунд.</p>
+<div class="row"><label class="file"><input id="file" type="file" accept="video/*"><span>Выбрать видео</span></label><button id="pick" disabled aria-pressed="false">Выбрать спортсмена</button><button id="run" class="main" disabled>Сравнить</button><button id="stop" hidden>Остановить</button></div>
+<div class="row"><label for="truth">Сколько ударов в ролике на самом деле</label><input id="truth" type="number" min="0" max="999" inputmode="numeric"></div>
+<div class="stage" id="stage"><video id="video" controls playsinline muted></video><canvas id="overlay"></canvas></div>
+<div id="status" role="status">Выбери видео с ударами.</div><progress id="bar" max="1" value="0" hidden></progress>
+<section id="result" hidden>
+<div class="row"><button id="show-mp" aria-pressed="false">Скелет MediaPipe</button><button id="show-rtm" aria-pressed="true">Скелет RTMPose</button><button id="copy">Скопировать результат</button></div>
+<div class="scroll"><table><thead><tr><th></th><th>MediaPipe Full</th><th>RTMPose-s</th></tr></thead><tbody id="rows"></tbody></table></div>
+<p>Джеб и кросс сбоку могут быть и хуком: по точкам тела их не отличить.</p>
+</section>
+</main><script type="module" src="LABROOT/app.js"></script></body></html>
