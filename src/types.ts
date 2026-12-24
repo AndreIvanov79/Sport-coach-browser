@@ -45,6 +45,7 @@ export type Strike = {
  extension: number | null; velocity: number | null; guard: number | null; rotation: number | null; standingKnee: number | null;
  /** Seen from the side a hook looks like a straight punch, so 'straight' means 'straight or hook'. */ kind?: 'straight' | 'uppercut';
  hand?: 'lead' | 'rear'; /** Number of the combination the strike belongs to. */ combo?: number;
+ /** Seen well enough to judge the technique; only these strikes are analysed and shown. */ clear?: boolean;
 };
 export type RgAction = 'leap' | 'balance' | 'rotation' | 'flexibility';
 export type RgEvent = {

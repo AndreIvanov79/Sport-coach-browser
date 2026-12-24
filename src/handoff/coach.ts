@@ -28,9 +28,9 @@ export function readCoachContext(hash: string, store: Store | null = session()):
 
 export function endCoachMode(store: Store | null = session()): void { try { store?.removeItem(SESSION); } catch { /* ignore */ } }
 
-/** Reps, strikes or elements: the same count as the history summary (storage.ts summarize). */
+/** Reps or elements (never strikes: the detector may miss some, so a count would mislead): the same count as the history summary (storage.ts summarize). */
 export function reportCount(r: Report): number | null {
-  return r.sport === "boxing" ? r.strikes?.length ?? null : r.sport === "rg" ? r.rg?.events.length ?? null : r.cycles?.length ?? null;
+  return r.sport === "boxing" ? null : r.sport === "rg" ? r.rg?.events.length ?? null : r.cycles?.length ?? null;
 }
 
 export type CoachSummary = Encoded & { links: ReturnLinks };

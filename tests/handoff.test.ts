@@ -52,7 +52,7 @@ test("the summary carries numbers and codes only, and decodes back", async () =>
 
 test("counts match the history summary for every sport", () => {
   assert.equal(reportCount(report), report.cycles.length);
-  assert.equal(reportCount({ ...report, sport: "boxing", strikes: [{}, {}] } as unknown as Report), 2);
+  assert.equal(reportCount({ ...report, sport: "boxing", strikes: [{}, {}] } as unknown as Report), null);
   assert.equal(reportCount({ ...report, sport: "boxing", strikes: undefined } as unknown as Report), null);
   assert.equal(reportCount({ ...report, sport: "rg", rg: { events: [{}], score: {} } } as unknown as Report), 1);
 });

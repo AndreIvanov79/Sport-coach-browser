@@ -60,6 +60,22 @@ export function punchEvents(b: Body, side: "l" | "r", a = armTrack(b, side)): Pu
  return out;
 }
 /**
+ * Is the punch seen well enough to judge it? The detector may miss or misread a strike, so conclusions use only those where
+ * the whole arm is observed (not filled in) around the peak, the hand is really out and the arm has believable proportions.
+ */
+export function isClear(b: Body, a: ArmTrack, e: PunchEv): boolean {
+ const [s, el, w] = ARMS[e.side], t = b.torso; if (!t) return false;
+ let seen = 0, total = 0;
+ for (let i = 0; i < b.times.length; i++) {
+  if (Math.abs(b.times[i] - b.times[e.peak]) > .09) continue;
+  total++;
+  const S = b.raw[i][s], E = b.raw[i][el], W = b.raw[i][w]; if (!S || !E || !W) continue;
+  const up = Math.hypot(E.x - S.x, E.y - S.y), fore = Math.hypot(W.x - E.x, W.y - E.y);
+  if (fore > 0 && up / fore > .5 && up / fore < 2) seen++;
+ }
+ return seen >= 3 && seen >= .8 * total && (a.reach[e.peak] ?? 0) >= .55 && punchKind(a, e) !== null;
+}
+/**
  * What the image can honestly tell. From the side a hook and a straight punch look the same (the arm points at the target
  * in both), so "straight" means "straight or hook". An uppercut differs clearly: bent elbow well below the shoulder.
  */

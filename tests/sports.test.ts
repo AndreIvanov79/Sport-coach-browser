@@ -43,6 +43,17 @@ test("punches: the far arm hidden between punches still counts; a resting or hid
  assert.equal(r(samples(fps * 4, fps, () => hide(sideArm(.9), 13, 15))).length, 0, "never seen");
  assert.equal(r(samples(fps * 4, fps, () => sideArm(.9))).length, 0, "held out, not thrown");
 });
+test("boxing report: clear strikes only, the punch and hand named, no counts", () => {
+ const fps = 30, make = (other: number, blur: boolean) => makeReport({ sport: "boxing", exercise: "auto", fileName: "b.mp4", fps, threshold: .65, elapsedMs: 1, duration: 6, samples: samples(fps * 6, fps, (_, x) => {
+  const ph = x % 1, lm = ph > .3 && ph < .55 ? sideArm(.95 - Math.abs(ph - .42) * 2) : sideArm(.3); lm[16] = { ...lm[16], y: other };
+  return blur && ph > .43 ? hide(lm, 13, 15) : lm; }) });
+ const low = make(.34, false), f = low.findings.find(q => q.code === "guard_drop")!;
+ assert.deepEqual([f.params?.on, f.params?.hand], ["jab", "r"]); assert.ok(f.times!.length <= 3);
+ assert.equal(low.scalars.find(s => s.id === "guardDrops")?.value, 100); assert.ok(!low.scalars.some(s => s.unit === "count"));
+ assert.equal(make(.2, false).scalars.find(s => s.id === "guardDrops")?.value, 0);
+ const poor = make(.34, true); assert.ok(poor.strikes!.length >= 5); assert.ok(poor.strikes!.every(s => !s.clear));
+ assert.ok(!poor.findings.some(q => q.code === "guard_drop")); assert.ok(poor.findings.some(q => q.code === "few_clear"));
+});
 test("combinations: strikes with short pauses", () => {
  const at = (...v: number[]) => v.map(time => ({ time }));
  assert.deepEqual(combinations(at(0, .3, .9, 2, 4, 4.5)).map(c => c.length), [3, 2]);

@@ -40,7 +40,7 @@ function checkSummary(s, report, athlete) {
  assert.equal(s.id, report.id);
  assert.equal(s.a, athlete);
  assert.equal(s.s, report.sport === "boxing" ? "b" : "r");
- assert.equal(s.n, report.sport === "boxing" ? report.strikes : report.events);
+ assert.equal(s.n, report.sport === "boxing" ? null : report.events);
  for (const k of Object.keys(s.k)) assert.ok(report.scalars.includes(k), "figure from the report: " + k);
  for (const f of s.f) assert.ok(report.findings.includes(f), "finding from the report: " + f);
 }

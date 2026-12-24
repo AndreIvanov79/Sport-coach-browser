@@ -24,7 +24,7 @@ export function summarize(r: Report | Stored): ReportSummary {
  const key: Record<string, number | null> = {};
  for (const s of r.scalars ?? []) key["s." + s.id] = s.value;
  for (const m of r.metrics ?? []) key["m." + m.id] = m.value;
- const count = r.sport === "boxing" ? r.strikes?.length ?? null : r.sport === "rg" ? r.rg?.events.length ?? null : r.cycles?.length ?? null;
+ const count = r.sport === "boxing" ? null : r.sport === "rg" ? r.rg?.events.length ?? null : r.cycles?.length ?? null;
  return { id: r.id, sport: r.sport, fileName: r.fileName, createdAt: r.createdAt, duration: r.duration, coverage: r.coverage, exercise: r.exercise ?? "auto", detected: r.exerciseInfo?.detected ?? null, count, key };
 }
 function database(sport: Sport): Promise<IDBDatabase> {

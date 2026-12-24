@@ -61,7 +61,7 @@ export function movementName(r: Report): string | null {
 
 function countLine(r: Report): string {
   const n = reportCount(r);
-  const label = r.sport === "boxing" ? "sum.strikes" : r.sport === "rg" ? "sum.elements" : "sum.reps";
+  const label = r.sport === "rg" ? "sum.elements" : "sum.reps";
   return [formatTime(r.duration), n === null ? "" : t(label) + ": " + n, t("card.coverage", { pct: Math.round(r.coverage * 100) })].filter(Boolean).join(" · ");
 }
 

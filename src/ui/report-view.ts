@@ -19,14 +19,15 @@ export function findingParams(r: Report, f: Finding): Record<string, string | nu
  if (typeof p.value === "number" && f.code.startsWith("rg_")) p.value = num(p.value, 1);
  return p;
 }
-export const findingTitle = (r: Report, f: Finding) => f.title && !f.code ? f.title : t("f." + f.code + ".t", findingParams(r, f));
+export const findingTitle = (r: Report, f: Finding) => f.title && !f.code ? f.title : f.code === "guard_drop" && f.params?.on ? t("f.guard_drop.on", { on: t("on." + f.params.on), hand: t("hand." + f.params.hand) }) : t("f." + f.code + ".t", findingParams(r, f));
 export const findingDetail = (r: Report, f: Finding) => f.detail && !f.code ? f.detail : t("f." + f.code + ".d", findingParams(r, f));
 function timeChips(f: Finding, enabled: boolean): string {
  const times = (f.times?.length ? f.times : f.time !== undefined ? [f.time] : []).slice(0, 8);
  return times.length ? "<div class=\"chips\">" + times.map(x => "<button class=\"time-link\" data-time=\"" + x + "\"" + (enabled ? "" : " disabled") + ">" + icon("play", 12) + " " + formatTime(x) + "</button>").join("") + "</div>" : "";
 }
 function findingHtml(r: Report, f: Finding, video: boolean): string {
- const share = f.total ? "<span class=\"share\">" + t("app.share", { count: f.count ?? 0, total: f.total }) + "</span>" : "";
+ // Strikes may be missed by the detector: "7 of 10" would look like a miscount to someone who threw ten.
+ const share = f.total && r.sport !== "boxing" ? "<span class=\"share\">" + t("app.share", { count: f.count ?? 0, total: f.total }) + "</span>" : "";
  return "<article class=\"finding " + f.tone + (f.focus ? " focus" : "") + "\"><span class=\"finding-dot\"></span><div>" + (f.focus ? "<div class=\"focus-label\">" + icon("star", 13) + " " + t("app.focus") + "</div>" : "") +
   "<h4>" + esc(findingTitle(r, f)) + " " + share + "</h4><p>" + esc(findingDetail(r, f)) + "</p>" + timeChips(f, video) + "</div></article>";
 }
@@ -54,8 +55,9 @@ function detailTable(r: Report, video: boolean): string {
  const deg = (v: number | null) => valueWithUnit(v, "deg", 0), sec = (v: number | null) => valueWithUnit(v, "s", 2);
  if (r.reps?.length) return "<section class=\"panel table-panel\"><div class=\"section-heading\"><h3>" + t("report.reps") + "</h3><span class=\"mini muted\">" + t("report.repsNote") + "</span></div><div class=\"scroll\"><table><thead><tr><th>#</th><th>" + t("col.time") + "</th><th>" + t("col.duration") + "</th><th>" + t("col.tempo") + "</th><th>" + t("col.range") + "</th><th>" + t("col.asym") + "</th><th>" + t("col.sag") + "</th><th>" + t("col.elbow") + "</th></tr></thead><tbody>" +
   r.reps.map(x => "<tr><td>" + x.index + "</td><td>" + tl(x.peak) + "</td><td>" + sec(x.duration) + "</td><td>" + [x.toward, x.pause, x.away].map(v => num(v, 2)).join(" / ") + "</td><td>" + deg(x.driverMin) + "–" + deg(x.driverMax) + "</td><td>" + deg(x.asymmetry) + "</td><td>" + valueWithUnit(x.hipSag, "torso", 2) + "</td><td>" + deg(x.elbowMin) + "–" + deg(x.elbowMax) + "</td></tr>").join("") + "</tbody></table></div></section>";
- if (r.strikes?.length) return "<section class=\"panel table-panel\"><div class=\"section-heading\"><h3>" + t("report.strikes") + "</h3><span class=\"mini muted\">" + t("report.strikesNote") + "</span></div><div class=\"scroll\"><table><thead><tr><th>#</th><th>" + t("col.time") + "</th><th>" + t("col.limb") + "</th><th>" + t("col.punch") + "</th><th>" + t("col.combo") + "</th><th>" + t("col.extension") + "</th><th>" + t("col.speed") + "</th><th>" + t("col.guard") + "</th><th>" + t("col.rotation") + "</th><th>" + t("col.standing") + "</th></tr></thead><tbody>" +
-  r.strikes.map(x => "<tr><td>" + x.index + "</td><td>" + tl(x.time) + "</td><td>" + t("side." + x.side) + " · " + t("limb." + x.limb) + "</td><td>" + strikeName(x) + "</td><td>" + (x.combo ?? "—") + "</td><td>" + deg(x.extension) + "</td><td>" + valueWithUnit(x.velocity, "dps", 0) + "</td><td class=\"" + (x.guard !== null && x.guard < -.3 ? "low" : "") + "\">" + valueWithUnit(x.guard, "torso", 2) + "</td><td>" + deg(x.rotation) + "</td><td>" + deg(x.standingKnee) + "</td></tr>").join("") + "</tbody></table></div></section>";
+ const clear = r.strikes?.filter(x => x.clear) ?? [];
+ if (clear.length) return "<section class=\"panel table-panel\"><div class=\"section-heading\"><h3>" + t("report.strikes") + "</h3><span class=\"mini muted\">" + t("report.strikesNote") + "</span></div><div class=\"scroll\"><table><thead><tr><th>" + t("col.time") + "</th><th>" + t("col.limb") + "</th><th>" + t("col.punch") + "</th><th>" + t("col.extension") + "</th><th>" + t("col.speed") + "</th><th>" + t("col.guard") + "</th><th>" + t("col.rotation") + "</th><th>" + t("col.standing") + "</th></tr></thead><tbody>" +
+  clear.map(x => "<tr><td>" + tl(x.time) + "</td><td>" + t("side." + x.side) + " · " + t("limb." + x.limb) + "</td><td>" + strikeName(x) + "</td><td>" + deg(x.extension) + "</td><td>" + valueWithUnit(x.velocity, "dps", 0) + "</td><td class=\"" + (x.guard !== null && x.guard < -.3 ? "low" : "") + "\">" + valueWithUnit(x.guard, "torso", 2) + "</td><td>" + deg(x.rotation) + "</td><td>" + deg(x.standingKnee) + "</td></tr>").join("") + "</tbody></table></div></section>";
  if (r.rg?.events.length) return "<section class=\"panel table-panel\"><div class=\"section-heading\"><h3>" + t("report.events") + "</h3><span class=\"mini muted\">" + t("report.eventsNote") + "</span></div><div class=\"scroll\"><table><thead><tr><th>#</th><th>" + t("col.time") + "</th><th>" + t("col.action") + "</th><th>" + t("col.element") + "</th><th>FIG</th><th>" + t("col.shape") + "</th><th>" + t("col.holdTurns") + "</th><th>" + t("col.deductions") + "</th></tr></thead><tbody>" +
   r.rg.events.map(e => "<tr><td>" + e.id + "</td><td>" + tl(e.peak) + "</td><td>" + t("rg.action." + e.action) + "</td><td>" + esc(e.element ? t("rg.el." + e.element) : "—") + "</td><td>" + (e.family ? esc(e.family) + " · " + num(e.baseValue, 1) : "—") + "</td><td>" +
    [["split_deg", "split"], ["free_leg_lift_deg", "lift"], ["trunk_lean_deg", "lean"]].map(([k, l]) => t("abbr." + l) + " " + deg(e.props[k] ?? null)).join(" · ") + "</td><td>" + (e.hold !== null ? sec(e.hold) + (e.holdBounded ? "" : "*") : e.turns ? num(e.turns, 1) + " " + t("u.turns") : "—") + "</td><td>" +
@@ -81,8 +83,8 @@ function summaryCards(r: Report): string {
   const ex = r.exerciseInfo;
   cards.push(card(t("sum.exercise"), ex?.detected ? esc(exName(ex.detected)) : "—", "", ex ? t("exstatus." + ex.status) : ""));
  } else if (r.sport === "boxing") {
-  const s = r.strikes ?? [];
-  cards.push(card(t("sum.strikes"), String(s.length), "", t("sum.strikesNote", { left: s.filter(x => x.side === "l").length, right: s.filter(x => x.side === "r").length })));
+  const d = r.scalars.find(x => x.id === "guardDrops");
+  cards.push(card(t("s.guardDrops"), valueWithUnit(d?.value ?? null, "pct", 0), "", t(d?.value == null ? "reason." + (d?.reason ?? "few") : "sd.guardDrops")));
   const g = r.scalars.find(x => x.id === "guardAtStrike");
   cards.push(card(t("sum.guard"), valueWithUnit(g?.value ?? null, "torso", 2), "", t("sum.guardNote")));
  } else if (r.rg) {
