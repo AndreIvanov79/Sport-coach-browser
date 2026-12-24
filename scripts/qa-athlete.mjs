@@ -67,7 +67,11 @@ await p.waitForTimeout(400);
 assert.ok(!(await p.isVisible("#pick-hint")), "picking ends after the tap");
 assert.equal(await p.evaluate(() => window.__sportCoach.report().athlete.selection), "user");
 assert.match(await p.textContent("#toast"), /not processed again/);
-assert.equal(await p.evaluate(() => window.__videos), before, "no extra copy of the video was opened");
+// Boxing looks at the new person's punches once more: one short-lived copy while the player is suspended, then none.
+await p.waitForFunction(() => !window.__sportCoach.busy(), null, { timeout: 300000 });
+assert.ok(await p.evaluate(() => window.__videos) <= before + (sport === "boxing" ? 1 : 0), "no extra copy of the video was opened");
+assert.equal(await p.evaluate(() => [...document.querySelectorAll("video")].filter(v => !v.closest("main")).length), 0, "no hidden copy is left");
+await p.waitForFunction(() => document.getElementById("player").readyState >= 2, null, { timeout: 20000 });
 const play1 = await framesWhilePlaying(p);
 assert.ok(play1.frames >= 15 && play1.clock > 1.5, "the player keeps presenting frames: " + JSON.stringify(play1));
 await p.screenshot({ path: "artifacts/athlete-after.png" }).catch(() => {});

@@ -15,7 +15,8 @@ export function validateImport(data: unknown, sport: Sport): Report {
  const id = typeof r.id === "string" && /^[\w-]{1,80}$/.test(r.id) ? r.id : crypto.randomUUID();
  const createdAt = typeof r.createdAt === "string" && !Number.isNaN(Date.parse(r.createdAt)) ? r.createdAt : new Date().toISOString();
  const fileName = typeof r.fileName === "string" && r.fileName ? r.fileName.slice(0, 260) : "report.json";
- return refreshReport({ ...r, id, createdAt, fileName, samples: r.samples.map(s => ({ time: s.time, width: s.width, height: s.height, landmarks: s.landmarks, ...(s.reason ? { reason: s.reason } : {}) })) });
+ const guardLooks = Array.isArray(r.guardLooks) ? r.guardLooks.filter(g => typeof g?.time === "number" && (g.side === "l" || g.side === "r") && (g.y === null || typeof g.y === "number")).map(g => ({ time: g.time, side: g.side, y: g.y, elbow: typeof g.elbow === "number" ? g.elbow : null })) : undefined;
+ return refreshReport({ ...r, guardLooks, id, createdAt, fileName, samples: r.samples.map(s => ({ time: s.time, width: s.width, height: s.height, landmarks: s.landmarks, ...(s.reason ? { reason: s.reason } : {}) })) });
 }
 export async function renderHistory(el: HTMLElement, sport: Sport, hooks: HistoryHooks): Promise<void> {
  el.innerHTML = "<p class=\"muted\">" + t("history.loading") + "</p>";

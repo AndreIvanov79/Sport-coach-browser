@@ -4,6 +4,7 @@ import { makeReport } from "../src/core/report.ts";
 import { rank } from "../src/core/findings.ts";
 import { evaluate, metricsOnly } from "../src/sports/fitness.ts";
 import { combinations } from "../src/sports/punches.ts";
+import { guardHeight, guardFrom, guardWrist, elbowFrom, inFront, strikesToLook } from "../src/guard/verdict.ts";
 import { extensionEvents, rotationExtent } from "../src/sports/boxing.ts";
 import { recognise, rgFrames, scoreRoutine, splitDeduction } from "../src/sports/rg.ts";
 import { buildBody } from "../src/core/body.ts";
@@ -53,6 +54,30 @@ test("boxing report: clear strikes only, the punch and hand named, no counts", (
  assert.equal(make(.2, false).scalars.find(s => s.id === "guardDrops")?.value, 0);
  const poor = make(.34, true); assert.ok(poor.strikes!.length >= 5); assert.ok(poor.strikes!.every(s => !s.clear));
  assert.ok(!poor.findings.some(q => q.code === "guard_drop")); assert.ok(poor.findings.some(q => q.code === "few_clear"));
+});
+test("close look: agreeing reads only, grey zones say nothing", () => {
+ const at = (...v: number[]) => v.map(y => ({ y, score: .5 }));
+ assert.equal(guardHeight(at(.1, .12, .11)), .11); assert.equal(guardHeight(at(.1, .12)), null, "too few"); assert.equal(guardHeight(at(.1, .7, .1, .7)), null, "disagree");
+ assert.equal(guardHeight(at(.1, .1, .1).map(r => ({ ...r, score: .1 }))), null, "hand not found");
+ const g = (y: number | null, elbow: number | null = null) => [{ time: 1, side: "l" as const, y, elbow }], s = { time: 1.02, side: "l" as const };
+ assert.equal(guardFrom(g(.2), s), -.2); assert.equal(guardFrom(g(.5), s), -.5); assert.equal(guardFrom(g(.3), s), null); assert.equal(guardFrom(g(.5), { ...s, side: "r" }), null);
+ assert.equal(elbowFrom(g(null, -.4), s), -.4); assert.equal(elbowFrom(g(null, 0), s), 0); assert.equal(elbowFrom(g(null, -.2), s), -.2);
+ const w = at(.45, .45, .45), e = (score: number) => w.map(() => ({ y: 0, score }));
+ assert.equal(guardWrist(w, e(.4)), .45); assert.equal(guardWrist(w, e(.3)), null, "dropped only with the elbow seen"); assert.equal(guardWrist(at(.7, .7, .7), e(.4)), null, "a hand in a mirror"); assert.equal(guardWrist(at(.1, .1, .1), e(0)), .1);
+ const lm = sideArm(.9); assert.ok(inFront(lm, 1000, 1000, "l", { x: 560, y: 380 })! > .1); assert.ok(inFront(lm, 1000, 1000, "l", { x: 400, y: 380 })! < -.25);
+ assert.equal(inFront(sideArm(.2), 1000, 1000, "l", { x: 560, y: 380 }), null, "punch towards the camera");
+});
+test("close look decides the guard and the elbow in the report", () => {
+ const fps = 30, base = { sport: "boxing" as const, exercise: "auto", fileName: "b.mp4", fps, threshold: .65, elapsedMs: 1, duration: 6, samples: samples(fps * 6, fps, (_, x) => { const ph = x % 1; return ph > .3 && ph < .55 ? sideArm(.95 - Math.abs(ph - .42) * 2) : sideArm(.3); }) };
+ const first = makeReport(base), looks = strikesToLook(first.strikes!).map(q => ({ time: q.time, side: q.side, y: .5, elbow: -.4 }));
+ const r = makeReport({ ...base, guardLooks: looks }), code = (c: string) => r.findings.find(f => f.code === c);
+ assert.equal(code("guard_drop")?.params?.hand, "r"); assert.equal(code("elbow_open")?.params?.on, "jab"); assert.equal(r.scalars.find(q => q.id === "elbowOpen")?.value, 100);
+ const good = makeReport({ ...base, guardLooks: looks.map(q => ({ ...q, y: .1, elbow: .05 })) });
+ assert.ok(good.findings.some(f => f.code === "guard_held") && good.findings.some(f => f.code === "elbow_closed"));
+ const none = makeReport({ ...base, guardLooks: looks.map(q => ({ ...q, y: null, elbow: null })) });
+ assert.ok(none.findings.some(f => f.code === "guard_unseen") && !none.findings.some(f => f.code === "guard_drop" || f.code === "elbow_open"));
+ const unsure = makeReport({ ...base, guardLooks: looks.map(q => ({ ...q, y: .1, elbow: -.18 })) });
+ assert.ok(!unsure.findings.some(f => f.code.startsWith("elbow_")), "between closed and open: neither praise nor fault");
 });
 test("combinations: strikes with short pauses", () => {
  const at = (...v: number[]) => v.map(time => ({ time }));

@@ -4,6 +4,7 @@ import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { build } from "vite";
 import assert from "node:assert/strict";
+import { rtmposeModel } from "./rtmpose.mjs";
 import { LANGS, loadListings, listingProblems } from "./store-lib.mjs";
 const root = process.cwd(), argv = process.argv;
 // Store texts (store/listings) give the localized extension name and description; npm run store checks the limits.
@@ -49,6 +50,13 @@ execFileSync(process.execPath, ["node_modules/typescript/bin/tsc", "--noEmit"], 
 const tests = (await fs.readdir("tests")).filter(f => f.endsWith(".test.ts")).map(f => "tests/" + f);
 execFileSync(process.execPath, ["--experimental-strip-types", "--test", ...tests], { stdio: "inherit" });
 await build({ configFile: false, logLevel: "warn", build: { target: "es2022", lib: { entry: path.join(root, "src/pose-worker.ts"), name: "PoseWorker", formats: ["iife"], fileName: () => "pose-worker.js" }, outDir: "work/worker", emptyOutDir: true, minify: true } });
+// Boxing only: the close look at the guard (RTMPose-s on ONNX Runtime Web). Downloaded by the app when first needed.
+// Without the model the app is built without this step, and its report does not judge the guard so closely.
+const ortVersion = JSON.parse(await fs.readFile("node_modules/onnxruntime-web/package.json", "utf8")).version;
+const guard = await rtmposeModel().then(file => ({ file, model: "models/rtmpose-s.onnx", wasm: "vendor/ort-" + ortVersion + ".wasm" }), error => { console.warn("WARNING: Boxing Coach is built without the close look at the guard: " + error.message); return null; });
+if (guard) {
+ await build({ configFile: false, publicDir: false, logLevel: "warn", build: { target: "es2022", assetsInlineLimit: 0, outDir: "work/guard-worker", emptyOutDir: true, rollupOptions: { input: path.join(root, "src/guard-worker.ts"), output: { entryFileNames: "guard-worker.js", codeSplitting: false } } } });
+}
 await fs.mkdir("artifacts", { recursive: true });
 async function walk(directory, prefix = "") { const out = []; for (const entry of await fs.readdir(directory, { withFileTypes: true })) { const rel = prefix + entry.name; if (entry.isDirectory()) out.push(...await walk(path.join(directory, entry.name), rel + "/")); else out.push(rel); } return out; }
 function serviceWorker(sport, cache, files, optional) {
@@ -65,14 +73,19 @@ self.addEventListener("message",event=>{if(event.data?.type==="skip-waiting"){se
 `;
 }
 const checks = [], modelsDefine = JSON.stringify(available.map(({ id, file, bytes }) => ({ id, file, bytes })));
-const optionalModels = available.filter(m => m.id !== "lite").map(m => "./models/" + m.file);
+const optionalPose = available.filter(m => m.id !== "lite").map(m => "./models/" + m.file);
 const csp = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; connect-src 'self'; img-src 'self' blob: data:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; object-src 'none';";
 for (const [sport, config] of Object.entries(variants)) {
  await fs.rm("public/icons", { recursive: true, force: true }); await fs.mkdir("public/icons", { recursive: true });
  await fs.cp("assets/icons/" + sport, "public/icons", { recursive: true }); await fs.rm("public/icon.svg", { force: true });
- const output = "dist/" + sport + "/pwa";
- await build({ configFile: false, base: "./", logLevel: "warn", define: { __SPORT__: JSON.stringify(sport), __APP_VERSION__: JSON.stringify(appVersion), __MODELS__: modelsDefine }, build: { outDir: output, emptyOutDir: true, target: "es2022", chunkSizeWarningLimit: 1200 } });
+ const output = "dist/" + sport + "/pwa", look = sport === "boxing" ? guard : null;
+ const optionalModels = [...optionalPose, ...(look ? ["./" + look.model, "./" + look.wasm] : [])];
+ await build({ configFile: false, base: "./", logLevel: "warn", define: { __SPORT__: JSON.stringify(sport), __APP_VERSION__: JSON.stringify(appVersion), __MODELS__: modelsDefine, __GUARD__: JSON.stringify(look && { model: look.model, wasm: look.wasm }) }, build: { outDir: output, emptyOutDir: true, target: "es2022", chunkSizeWarningLimit: 1200 } });
  await fs.copyFile("work/worker/pose-worker.js", output + "/pose-worker.js");
+ if (look) {
+  await fs.copyFile("work/guard-worker/guard-worker.js", output + "/guard-worker.js"); await fs.copyFile(look.file, output + "/" + look.model);
+  await fs.copyFile("node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.wasm", output + "/" + look.wasm);
+ }
  let html = await fs.readFile(output + "/index.html", "utf8"); html = html.replace("<title>Sport Coach</title>", "<title>" + config.name + "</title>"); await fs.writeFile(output + "/index.html", html);
  const icons = [192, 512].flatMap(s => [{ src: "icons/icon-" + s + ".png", sizes: s + "x" + s, type: "image/png", purpose: "any" }, { src: "icons/maskable-" + s + ".png", sizes: s + "x" + s, type: "image/png", purpose: "maskable" }]);
  const manifest = { id: "./", name: config.name, short_name: config.name, start_url: "./", scope: "./", display: "standalone", lang: "en", background_color: "#121619", theme_color: "#121619", categories: ["sports", "health", "fitness"], description: listings[sport].en.summary, icons, shortcuts: [{ name: "Live", url: "./#live", icons: [{ src: "icons/icon-192.png", sizes: "192x192", type: "image/png" }] }] };

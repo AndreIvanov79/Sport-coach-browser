@@ -19,7 +19,7 @@ export function findingParams(r: Report, f: Finding): Record<string, string | nu
  if (typeof p.value === "number" && f.code.startsWith("rg_")) p.value = num(p.value, 1);
  return p;
 }
-export const findingTitle = (r: Report, f: Finding) => f.title && !f.code ? f.title : f.code === "guard_drop" && f.params?.on ? t("f.guard_drop.on", { on: t("on." + f.params.on), hand: t("hand." + f.params.hand) }) : t("f." + f.code + ".t", findingParams(r, f));
+export const findingTitle = (r: Report, f: Finding) => f.title && !f.code ? f.title : ["guard_drop", "guard_held", "elbow_open", "elbow_closed"].includes(f.code) && f.params?.on ? t("f." + f.code + ".on", { on: t("on." + f.params.on), hand: t((f.code.startsWith("elbow") ? "elbow." : "hand.") + f.params.hand) }) : t("f." + f.code + ".t", findingParams(r, f));
 export const findingDetail = (r: Report, f: Finding) => f.detail && !f.code ? f.detail : t("f." + f.code + ".d", findingParams(r, f));
 function timeChips(f: Finding, enabled: boolean): string {
  const times = (f.times?.length ? f.times : f.time !== undefined ? [f.time] : []).slice(0, 8);

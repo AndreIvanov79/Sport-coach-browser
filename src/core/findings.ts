@@ -1,10 +1,10 @@
 import type { Body } from './body.ts';
-import type { Finding, Metric, Profile, Sample, Scalar, Segment, View, Cycle, ExerciseInfo, Rep, Strike, RgEvent, RgScore } from '../types.ts';
+import type { Finding, Metric, Profile, Sample, Scalar, Segment, View, Cycle, ExerciseInfo, GuardLook, Rep, Strike, RgEvent, RgScore } from '../types.ts';
 // qwen36 *_findings.py selection rules: a fault is reported only when it is systematic
 // (>= MIN_COUNT occurrences AND >= MIN_SHARE of the assessable ones); ranked by severity,
 // then share; at most 3 faults and 3 strengths; the focus is the top fault.
 export const MIN_COUNT = 2, MIN_SHARE = .3, STRENGTH_SHARE = .7;
-export type SportContext = { body: Body; metrics: Metric[]; exercise: string; profile: Profile; view: View; segments: Segment[]; duration: number; samples: Sample[] };
+export type SportContext = { body: Body; metrics: Metric[]; exercise: string; profile: Profile; view: View; segments: Segment[]; duration: number; samples: Sample[]; guardLooks?: GuardLook[] };
 export type SportResult = {
  scalars: Scalar[]; findings: Finding[]; cycles: Cycle[]; driver: string | null; exerciseInfo?: ExerciseInfo;
  reps?: Rep[]; strikes?: Strike[]; rg?: { events: RgEvent[]; score: RgScore }; segments?: Segment[];

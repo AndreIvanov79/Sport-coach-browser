@@ -3,6 +3,7 @@ import type { Lang, ModelId, Report, Seed } from "./types.ts";
 import { profiles } from "./profiles.ts";
 import { AnalysisAborted, analyzeVideo, mediaError } from "./analyzer.ts";
 import { EngineError, availableModels } from "./engine.ts";
+import { guardAvailable, lookAtGuard } from "./guard/look.ts";
 import { makeReport } from "./core/report.ts";
 import { persistStorage, saveReport } from "./storage.ts";
 import { LANGS, LANG_NAMES, getLang, setLang, t } from "./i18n/index.ts";
@@ -302,7 +303,14 @@ function pickLayer(sample: Report["samples"][number] | undefined) {
 }
 function chooseAthlete(seed: Seed) {
  const r = report; if (!r) return;
- report = makeReport({ ...r, seed, elapsedMs: r.elapsedMs }); renderCurrent(); toast(t("app.athleteChanged"));
+ const next = makeReport({ ...r, seed, guardLooks: undefined, elapsedMs: r.elapsedMs }); report = next; renderCurrent(); toast(t("app.athleteChanged"));
+ if (profile.id === "boxing" && file && guardAvailable() && next.strikes?.some(s => s.clear)) void lookAgain(next, file);
+}
+/** Another person was chosen: only the punches are looked at again, not the whole video. */
+async function lookAgain(r: Report, target: File) {
+ if (controller) return; const own = controller = new AbortController(), resume = suspendPlayer(); stopOverlay(); updateControls(); $("progress-section").hidden = false;
+ try { const next = await withGuard(r, target, own.signal); if (report === r) report = next; }
+ finally { await resume(); controller = null; $("progress-section").hidden = true; renderCurrent(); idle(); }
 }
 /**
  * "Athlete" under the video. Before the analysis: pause and tap the athlete; the analysis then follows that person
@@ -375,6 +383,15 @@ document.addEventListener("keydown", event => {
 });
 function seek(time: number) { if (!file) return; show("analysis"); player.pause(); player.currentTime = time; }
 const PHASES: Record<string, string> = { open: "progress.open", model: "progress.model", frames: "progress.frames" };
+/** The report with the guard judged from a close look at each punch; without it if that fails or is stopped. */
+async function withGuard(r: Report, target: File, signal: AbortSignal): Promise<Report> {
+ if (profile.id !== "boxing" || !guardAvailable()) return r;
+ $("progress-title").textContent = t("progress.guard"); $("progress-detail").textContent = t("progress.guardDetail"); $<HTMLProgressElement>("progress").value = 0; $("progress-percent").textContent = "0%";
+ try {
+  const looks = await lookAtGuard(target, r, signal, f => { $<HTMLProgressElement>("progress").value = f; $("progress-percent").textContent = Math.round(f * 100) + "%"; });
+  return looks ? makeReport({ ...r, guardLooks: looks, ...(r.athlete.selection === "user" ? { seed: r.athlete.seed } : {}) }) : r;
+ } catch (error) { if (!signal.aborted) { console.warn("[sport-coach] close look at the guard failed", error); toast(t("app.guardFailed")); } return r; }
+}
 async function runAnalysis(target: File, src: Report["source"]) {
  if (controller) return; if (view !== "analysis") show("analysis"); player.pause(); stopOverlay(); report = null; playhead = null; $("error").hidden = true;
  setPicking(false); controller = new AbortController(); updateControls(); $("progress-section").hidden = false;
@@ -386,12 +403,12 @@ async function runAnalysis(target: File, src: Report["source"]) {
    $("progress-title").textContent = t(PHASES[p.phase]); $<HTMLProgressElement>("progress").value = p.fraction; $("progress-percent").textContent = Math.round(p.fraction * 100) + "%";
    if (p.sample) { aspect.value = p.sample.width / Math.max(1, p.sample.height); $("progress-detail").textContent = t("progress.detail", { time: formatTime(p.sample.time), people: p.sample.people ?? 0 }); drawMini($<HTMLCanvasElement>("progress-mini"), p.sample.candidates?.[0], aspect.value, profile.accent); }
   } });
-  await resume();
   report = makeReport({ ...base, ...data }); source = src;
   // The athlete tapped before the analysis: follow that person from the start (the samples keep everyone found).
   const seed = pin ? seedAt(report, pin) : null, missed = !!pin && !seed;
   if (seed) report = makeReport({ ...base, ...data, seed });
-  renderCurrent();
+  report = await withGuard(report, target, controller.signal);
+  await resume(); renderCurrent();
   reportReady(missed ? t("pick.notFound") : file && canChoose(report) && !seed ? t("app.severalPeople") : undefined);
  } catch (error) {
   if (error instanceof AnalysisAborted) {
