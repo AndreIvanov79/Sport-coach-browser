@@ -4,15 +4,13 @@ import { en } from "./en.ts";
 import { ro } from "./ro.ts";
 export type Dict = Record<string, string>;
 export const DICTS: Record<Lang, Dict> = { ru, en, ro };
-export const LANGS: Lang[] = ["ru", "en", "ro"];
+export const LANGS: Lang[] = ["en", "ru", "ro"];
 /** Each language in its own name, so it can be found whatever the current interface language is. */
 export const LANG_NAMES: Record<Lang, string> = { ru: "Русский", en: "English", ro: "Română" };
 const STORE = "sport-coach-lang";
 export function detectLang(): Lang {
  try { const saved = localStorage.getItem(STORE) as Lang | null; if (saved && LANGS.includes(saved)) return saved; } catch { /* storage unavailable */ }
- const nav = typeof navigator !== "undefined" ? (navigator.languages?.[0] ?? navigator.language ?? "") : "";
- const code = nav.toLowerCase().slice(0, 2);
- return code === "ru" || code === "uk" || code === "be" ? "ru" : code === "ro" || code === "mo" ? "ro" : code ? "en" : "ru";
+ return "en"; // for everyone, until another language is chosen in the menu or comes from the Mini App
 }
 let lang: Lang = typeof window === "undefined" ? "ru" : detectLang();
 export const getLang = () => lang;

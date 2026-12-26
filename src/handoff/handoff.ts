@@ -12,6 +12,7 @@ export const NAME_MAX = 60;
 const BOT = /^[A-Za-z][A-Za-z0-9_]{3,31}$/;
 const APP = /^[A-Za-z0-9_]{3,30}$/;
 const ID = /^[A-Za-z0-9_-]{1,40}$/;
+const LANG = /^(en|ru|ro)$/;
 const SPORTS: readonly Sport[] = ["fitness", "boxing", "rg"];
 
 export type ReturnTarget = { bot: string; app?: string };
@@ -21,6 +22,8 @@ export type CoachContext = {
   /** Only for the "Analysis for: <name>" banner; may be omitted. */
   name?: string;
   inbox?: string;
+  /** The Mini App's language, so the analyzer opens in the same one. */
+  lang?: string;
   ret: ReturnTarget;
 };
 
@@ -47,6 +50,7 @@ export function buildFragment(ctx: CoachContext): string {
   if (name) p.set("n", name);
   p.set("ret", targetText(ctx.ret));
   if (ctx.inbox !== undefined) { if (!ID.test(ctx.inbox)) throw new Error("bad inbox id"); p.set("in", ctx.inbox); }
+  if (ctx.lang !== undefined) { if (!LANG.test(ctx.lang)) throw new Error("bad language"); p.set("l", ctx.lang); }
   return p.toString();
 }
 
@@ -72,6 +76,8 @@ export function parseFragment(hash: string, allowed: readonly string[]): CoachCo
   if (athlete !== null) { if (!ID.test(athlete)) return null; ctx.athlete = athlete; }
   if (inbox !== null) { if (!ID.test(inbox)) return null; ctx.inbox = inbox; }
   if (name) ctx.name = name;
+  const lang = p.get("l");
+  if (lang !== null && LANG.test(lang)) ctx.lang = lang; // anything else: the analyzer keeps its own language
   return ctx;
 }
 

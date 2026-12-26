@@ -32,7 +32,7 @@ for (const c of cases) {
  await page.goto(origin + "/" + c.sport + "/pwa/?e2e" + (process.env.E2E_CPU ? "&cpu" : ""));
  await page.setInputFiles("#file-input", path.join(fixtures, c.file));
  await inMenu(page, async () => {
-  if (c.lang) await page.selectOption("#lang", c.lang);
+  await page.selectOption("#lang", c.lang ?? "ru");
   await page.selectOption("#exercise", c.exercise ?? "auto"); await page.selectOption("#fps", String(c.fps ?? 15));
   if (c.model) await page.selectOption("#model", c.model);
  });

@@ -25,7 +25,7 @@ const STORES = { chrome: "Chrome Web Store", edge: "Microsoft Edge Add-ons", fir
 const LANG_LABEL = { en: "English", ru: "Русский", ro: "Română" };
 
 // The landing page shares the app's language setting (same origin, same key), so a choice here carries into the apps.
-const langScript = `<script>(()=>{const K="sport-coach-lang",L=${JSON.stringify(LANGS)};let l;try{l=localStorage.getItem(K)}catch{}if(!L.includes(l))l=(navigator.languages||[navigator.language]).map(x=>String(x).slice(0,2)).find(x=>L.includes(x))||"en";const set=n=>{document.documentElement.lang=n;for(const s of document.querySelectorAll("[data-lang]"))s.hidden=s.dataset.lang!==n;for(const b of document.querySelectorAll("[data-set-lang]"))b.setAttribute("aria-pressed",String(b.dataset.setLang===n));};document.addEventListener("click",e=>{const b=e.target.closest("[data-set-lang]");if(!b)return;try{localStorage.setItem(K,b.dataset.setLang)}catch{}set(b.dataset.setLang);});set(l);})();</script>`;
+const langScript = `<script>(()=>{const K="sport-coach-lang",L=${JSON.stringify(LANGS)};let l;try{l=localStorage.getItem(K)}catch{}if(!L.includes(l))l="en";const set=n=>{document.documentElement.lang=n;for(const s of document.querySelectorAll("[data-lang]"))s.hidden=s.dataset.lang!==n;for(const b of document.querySelectorAll("[data-set-lang]"))b.setAttribute("aria-pressed",String(b.dataset.setLang===n));};document.addEventListener("click",e=>{const b=e.target.closest("[data-set-lang]");if(!b)return;try{localStorage.setItem(K,b.dataset.setLang)}catch{}set(b.dataset.setLang);});set(l);})();</script>`;
 
 function landing() {
  const blocks = LANGS.map(lang => {

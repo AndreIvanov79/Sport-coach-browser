@@ -18,6 +18,8 @@ import { idle, refreshPwaTexts, setupPwa } from "./ui/pwa.ts";
 import { bindFullscreen } from "./ui/fullscreen.ts";
 import { watchFrozenFrames } from "./ui/stall.ts";
 import { androidWorkout, androidResult } from "./handoff/android-workout.ts";
+import { parseFragment } from "./handoff/handoff.ts";
+import { RETURN_TARGETS } from "./handoff/targets.ts";
 import { endCoachMode, readCoachContext } from "./handoff/coach.ts";
 import { renderCoachBanner, renderCoachPanel } from "./handoff/coach-view.ts";
 import { openShareDialog } from "./ui/share-card.ts";
@@ -44,6 +46,7 @@ let pin: Pin | null = null, picking = false;
 let source: Report["source"] = "file", view: "analysis" | "report" | "live" | "history" = "analysis";
 document.documentElement.style.setProperty("--accent", profile.accent);
 if (workout?.lang) setLang(workout.lang, false);
+else { const lang = parseFragment(location.hash, RETURN_TARGETS)?.lang as Lang | undefined; if (lang) setLang(lang); }
 document.documentElement.lang = getLang();
 const ANGLES: Record<string, [number, number, number][]> = {
  fitness: [[23, 25, 27], [24, 26, 28], [11, 23, 25], [12, 24, 26], [11, 13, 15], [12, 14, 16]],
