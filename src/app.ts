@@ -3,7 +3,8 @@ import type { Lang, ModelId, Report, Seed } from "./types.ts";
 import { profiles } from "./profiles.ts";
 import { AnalysisAborted, analyzeVideo, mediaError } from "./analyzer.ts";
 import { EngineError, availableModels } from "./engine.ts";
-import { guardAvailable, lookAtGuard } from "./guard/look.ts";
+import { guardAvailable, lookAtGuard, withEye } from "./guard/look.ts";
+import { lookAtArms } from "./guard/arms.ts";
 import { makeReport } from "./core/report.ts";
 import { persistStorage, saveReport } from "./storage.ts";
 import { LANGS, LANG_NAMES, getLang, setLang, t } from "./i18n/index.ts";
@@ -306,7 +307,7 @@ function pickLayer(sample: Report["samples"][number] | undefined) {
 }
 function chooseAthlete(seed: Seed) {
  const r = report; if (!r) return;
- const next = makeReport({ ...r, seed, guardLooks: undefined, elapsedMs: r.elapsedMs }); report = next; renderCurrent(); toast(t("app.athleteChanged"));
+ const next = makeReport({ ...r, seed, guardLooks: undefined, hookLooks: undefined, elapsedMs: r.elapsedMs }); report = next; renderCurrent(); toast(t("app.athleteChanged"));
  if (profile.id === "boxing" && file && guardAvailable() && next.strikes?.some(s => s.clear)) void lookAgain(next, file);
 }
 /** Another person was chosen: only the punches are looked at again, not the whole video. */
@@ -389,11 +390,19 @@ const PHASES: Record<string, string> = { open: "progress.open", model: "progress
 /** The report with the guard judged from a close look at each punch; without it if that fails or is stopped. */
 async function withGuard(r: Report, target: File, signal: AbortSignal): Promise<Report> {
  if (profile.id !== "boxing" || !guardAvailable()) return r;
- $("progress-title").textContent = t("progress.guard"); $("progress-detail").textContent = t("progress.guardDetail"); $<HTMLProgressElement>("progress").value = 0; $("progress-percent").textContent = "0%";
+ const show = (title: string, detail: string) => { $("progress-title").textContent = t(title); $("progress-detail").textContent = t(detail); at(0); };
+ const at = (f: number) => { $<HTMLProgressElement>("progress").value = f; $("progress-percent").textContent = Math.round(f * 100) + "%"; };
+ const seed = r.athlete.selection === "user" ? { seed: r.athlete.seed } : {}; let next = r;
  try {
-  const looks = await lookAtGuard(target, r, signal, f => { $<HTMLProgressElement>("progress").value = f; $("progress-percent").textContent = Math.round(f * 100) + "%"; });
-  return looks ? makeReport({ ...r, guardLooks: looks, ...(r.athlete.selection === "user" ? { seed: r.athlete.seed } : {}) }) : r;
- } catch (error) { if (!signal.aborted) { console.warn("[sport-coach] close look at the guard failed", error); toast(t("app.guardFailed")); } return r; }
+  await withEye(target, signal, async eye => {
+   // First which punches are hooks, then the guard at every clear punch, hooks included.
+   show("progress.arms", "progress.armsDetail");
+   const hooks = await lookAtArms(eye, next, at); if (hooks) next = makeReport({ ...next, hookLooks: hooks, ...seed });
+   show("progress.guard", "progress.guardDetail");
+   const looks = await lookAtGuard(eye, next, at); if (looks) next = makeReport({ ...next, guardLooks: looks, ...seed });
+  });
+ } catch (error) { if (!signal.aborted) { console.warn("[sport-coach] close look failed", error); toast(t("app.guardFailed")); } }
+ return next;
 }
 async function runAnalysis(target: File, src: Report["source"]) {
  if (controller) return; if (view !== "analysis") show("analysis"); player.pause(); stopOverlay(); report = null; playhead = null; $("error").hidden = true;

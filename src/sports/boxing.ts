@@ -8,7 +8,8 @@ import { consistentStrength, rank, scalar, systematicFault } from "../core/findi
 import { metricById, pairOf, span, windowValues } from "./common.ts";
 import { fitnessScalars } from "./fitness.ts";
 import { ELBOW_CLOSED, ELBOW_OPEN, elbowFrom, guardFrom } from "../guard/verdict.ts";
-import { armTrack, combinations, isClear, leadSide, punchEvents, punchKind } from "./punches.ts";
+import type { HookLook } from "../types.ts";
+import { armTrack, combinations, isClear, leadSide, punchEvents, punchKind, type PunchEv } from "./punches.ts";
 // Port of qwen36 boxing_metrics / boxing_findings thresholds (coach heuristics, not a rulebook).
 const GUARD_DROP = -.30, GUARD_OK = -.25, STRAIGHT_LEG = 168, STRONG_ROT = 60, FAST_PUNCH = 400, FULL_EXT = 150, STANCE_NARROW = .8, STANCE_WIDE = 2;
 // Conclusions need this many clearly seen strikes; a percentage for progress needs more.
@@ -43,9 +44,18 @@ export function rotationExtent(angles: (number | null)[], times: number[], deadb
  return n >= 2 ? hi - lo : null;
 }
 /** Punches of one arm. Facing the camera the hand barely travels across the picture, so there the elbow rule still helps. */
-export function armPunches(b: Body, side: "l" | "r", elbow: (number | null)[], front: boolean, track = armTrack(b, side)) {
+export function armPunches(b: Body, side: "l" | "r", elbow: (number | null)[], front: boolean, track = armTrack(b, side), hooks: HookLook[] = []) {
  const found = punchEvents(b, side, track);
  if (front) for (const e of extensionEvents(elbow, b.times)) if (!found.some(p => Math.abs(b.times[p.peak] - b.times[e.peak]) < .3)) found.push({ ...e, end: Math.min(b.times.length - 1, e.peak + 1), side });
+ // The close look at the arms names the hook, also one that the rule above missed: a bent arm never straightens.
+ for (const h of hooks) if (h.side === side) {
+  const near = (p: PunchEv) => Math.abs(b.times[p.peak] - h.time), same = found.filter(p => near(p) <= .25);
+  if (h.hook) {
+   const at = b.times.reduce((m, x, i) => Math.abs(x - h.time) < Math.abs(b.times[m] - h.time) ? i : m, 0); if (Math.abs(b.times[at] - h.time) > .2) continue;
+   for (const p of same) found.splice(found.indexOf(p), 1);
+   found.push({ peak: at, start: Math.max(0, at - 3), end: Math.min(b.times.length - 1, at + 3), side, shape: "hook" });
+  } else for (const p of same) p.shape = null; // some of the signs: neither a hook nor a straight punch by name
+ }
  return found.sort((x, y) => x.peak - y.peak);
 }
 function lineAngle(b: Body, a: number, c: number) {
@@ -72,12 +82,12 @@ export function analyzeBoxing(c: SportContext): SportResult {
   const otherKnee = side === "l" ? series("rightKnee") : series("leftKnee");
   const sk = limb === "leg" ? windowValues(otherKnee, w0, w1) : [];
   strikes.push({ index: 0, time: tp, side, limb, clear, ...(kind ? { kind } : {}), ...(limb === "arm" && c.guardLooks ? { elbow: busy ? null : elbowFrom(c.guardLooks, { time: tp, side }) } : {}),
-   extension: ext.length ? Math.max(...ext) : null,
-   velocity: fps >= MIN_VELOCITY_FPS && vel.length && Math.max(...vel) > 0 ? Math.max(...vel) : null, guard,
+   extension: kind !== "hook" && ext.length ? Math.max(...ext) : null,
+   velocity: kind !== "hook" && fps >= MIN_VELOCITY_FPS && vel.length && Math.max(...vel) > 0 ? Math.max(...vel) : null, guard,
    rotation: rot !== null && rot <= MAX_ROT ? rot : null, standingKnee: sk.length ? median(sk) : null });
  };
  const tracks = { l: armTrack(b, "l"), r: armTrack(b, "r") }, front = c.view.kind === "front";
- const punches = { l: armPunches(b, "l", series("leftElbow"), front, tracks.l), r: armPunches(b, "r", series("rightElbow"), front, tracks.r) };
+ const punches = { l: armPunches(b, "l", series("leftElbow"), front, tracks.l, c.hookLooks), r: armPunches(b, "r", series("rightElbow"), front, tracks.r, c.hookLooks) };
  for (const side of ["l", "r"] as const) {
   const elbow = series(side === "l" ? "leftElbow" : "rightElbow");
   for (const ev of punches[side]) add(side, "arm", ev, elbow, isClear(b, tracks[side], ev), punchKind(tracks[side], ev));
@@ -104,7 +114,7 @@ export function analyzeBoxing(c: SportContext): SportResult {
  const findings: (Finding | null)[] = [];
  const H = (list: Strike[], pick: (s: Strike) => number | null, test: (v: number) => boolean) => list.filter(s => pick(s) !== null && test(pick(s)!)).map(s => ({ time: s.time, value: pick(s)! }));
  /** A repeated fault, naming the punch where it happens most ("on jabs the right hand drops"), else strikes in general. */
- const punchOf = (s: Strike) => s.limb === "arm" && s.kind ? (s.kind === "uppercut" ? "uppercut" : s.hand === "lead" ? "jab" : s.hand === "rear" ? "cross" : "") + "." + s.side : "";
+ const punchOf = (s: Strike) => s.limb === "arm" && s.kind ? (s.kind !== "straight" ? s.kind : s.hand === "lead" ? "jab" : s.hand === "rear" ? "cross" : "") + "." + s.side : "";
  const byPunch = (code: string, severity: number, list: Strike[], pick: (s: Strike) => number | null, bad: (v: number) => boolean): Finding | null => {
   const groups = [...new Set(list.map(punchOf))].filter(k => /^\w/.test(k)).map(k => { const all = list.filter(s => punchOf(s) === k); return { k, n: all.length, hits: H(all, pick, bad) }; })
    .filter(q => q.n >= MIN_CLEAR && q.hits.length >= 2 && q.hits.length / q.n >= .5).sort((x, y) => y.hits.length / y.n - x.hits.length / x.n || y.n - x.n);
@@ -142,10 +152,10 @@ export function analyzeBoxing(c: SportContext): SportResult {
  if (elbows.length >= MIN_CLEAR) findings.push(byPunch("elbow_open", 2, elbows, s => s.elbow!, v => v <= ELBOW_OPEN) ?? heldOn("elbow_closed", elbows, s => s.elbow!, v => v >= ELBOW_CLOSED));
  const legsMeasured = leg.filter(s => s.standingKnee !== null);
  if (legsMeasured.length >= MIN_CLEAR) findings.push(moments(systematicFault("straight_standing_leg", 2, H(legsMeasured, s => s.standingKnee, v => v > STRAIGHT_LEG), legsMeasured.length)));
- if (c.exercise === "straight") { const m = arm.filter(s => s.extension !== null); if (m.length >= MIN_CLEAR) findings.push(moments(systematicFault("incomplete_extension", 2, H(m, s => s.extension, v => v < FULL_EXT), m.length))); }
+ if (c.exercise === "straight") { const m = arm.filter(s => s.extension !== null && s.kind === "straight"); if (m.length >= MIN_CLEAR) findings.push(moments(systematicFault("incomplete_extension", 2, H(m, s => s.extension, v => v < FULL_EXT), m.length))); }
  const strong = H(clear, s => s.rotation, v => v >= STRONG_ROT);
  if (strong.length >= 2) findings.push({ code: "strong_rotation", tone: "good", kind: "strength", count: strong.length, total: clear.filter(s => s.rotation !== null).length, times: strong.slice(0, MAX_MOMENTS).map(h => h.time), time: strong[0].time, params: { best: Math.round(Math.max(...strong.map(h => h.value))) } });
- const fast = arm.filter(s => s.extension !== null && s.velocity !== null && s.extension >= FULL_EXT && s.velocity >= FAST_PUNCH);
+ const fast = arm.filter(s => s.kind !== "hook" && s.extension !== null && s.velocity !== null && s.extension >= FULL_EXT && s.velocity >= FAST_PUNCH);
  if (fast.length >= 2) findings.push({ code: "fast_full_punches", tone: "good", kind: "strength", count: fast.length, total: arm.filter(s => s.velocity !== null).length, times: fast.slice(0, MAX_MOMENTS).map(s => s.time), time: fast[0].time, params: { best: Math.round(Math.max(...fast.map(s => s.velocity!))) } });
  const fs = fitnessScalars(b, c.metrics).values, stance = fs.stanceWidth;
  if (stance !== null && stance > STANCE_WIDE) findings.push({ code: "stance_too_wide", tone: "attention", kind: "fault", severity: 1, count: 1, total: 1, params: { ratio: Math.round(stance * 100) / 100 } });

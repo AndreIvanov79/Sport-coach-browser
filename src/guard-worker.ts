@@ -17,9 +17,9 @@ scope.onmessage = async (event: MessageEvent) => {
    for (let i = 0; i < n; i++) for (let c = 0; c < 3; c++) data[c * n + i] = (px[i * 4 + c] - MEAN[c]) / STD[c];
    const out = await session.run({ [session.inputNames[0]]: new ort.Tensor("float32", data, [1, 3, H, W]) }), [xs, ys] = session.outputNames.map(k => out[k].data as Float32Array);
    const top = (a: Float32Array, k: number, len: number) => { let at = 0, v = -Infinity; for (let j = 0; j < len; j++) if (a[k * len + j] > v) { v = a[k * len + j]; at = j; } return [at, v]; };
-   // COCO 7–10: the elbows and the wrists, pixels of the crop.
+   // COCO 5–12: shoulders, elbows, wrists, hips; pixels of the crop.
    const point = (k: number) => { const [i, a] = top(xs, k, W * 2), [j, b] = top(ys, k, H * 2); return { x: i / 2, y: j / 2, score: Math.min(a, b) }; };
-   scope.postMessage({ id, l: { wrist: point(9), elbow: point(7) }, r: { wrist: point(10), elbow: point(8) } });
+   scope.postMessage({ id, l: { wrist: point(9), elbow: point(7), shoulder: point(5), hip: point(11) }, r: { wrist: point(10), elbow: point(8), shoulder: point(6), hip: point(12) } });
   }
  } catch (error) { scope.postMessage({ id, error: error instanceof Error ? error.message : String(error) }); }
 };

@@ -43,7 +43,7 @@ export type Rep = {
 export type Strike = {
  index: number; time: number; side: 'l' | 'r'; limb: 'arm' | 'leg';
  extension: number | null; velocity: number | null; guard: number | null; elbow?: number | null; rotation: number | null; standingKnee: number | null;
- /** Seen from the side a hook looks like a straight punch, so 'straight' means 'straight or hook'. */ kind?: 'straight' | 'uppercut';
+ /** 'straight' includes long, nearly straight swings; missing when the image does not tell. */ kind?: 'straight' | 'hook' | 'uppercut';
  hand?: 'lead' | 'rear'; /** Number of the combination the strike belongs to. */ combo?: number;
  /** Seen well enough to judge the technique; only these strikes are analysed and shown. */ clear?: boolean;
 };
@@ -66,6 +66,8 @@ export type Reliability = { suspectShare: number; frames: number };
  * The other arm at a punch, from the close look; torso lengths, null = not seen well. y: wrist below the nose;
  * elbow: how far the elbow is in front of the middle of the trunk, towards the target (negative = back or out to the side).
  */
+/** From the close look at the arms: a hook, or a swing with only some of its signs. */
+export type HookLook = { time: number; side: 'l' | 'r'; hook: boolean };
 export type GuardLook = { time: number; side: 'l' | 'r'; y: number | null; elbow?: number | null };
 export type Report = {
  version: 2; id: string; sport: Sport; exercise: string; fileName: string; fileSize?: number; fileModified?: number;
@@ -73,7 +75,7 @@ export type Report = {
  source: 'file' | 'camera' | 'live'; decode?: string; samples: Sample[];
  metrics: Metric[]; scalars: Scalar[]; findings: Finding[]; cycles: Cycle[]; segments: Segment[];
  coverage: number; driver: string | null; view: View; athlete: Athlete; exerciseInfo?: ExerciseInfo;
- reps?: Rep[]; strikes?: Strike[]; rg?: { events: RgEvent[]; score: RgScore }; guardLooks?: GuardLook[];
+ reps?: Rep[]; strikes?: Strike[]; rg?: { events: RgEvent[]; score: RgScore }; guardLooks?: GuardLook[]; hookLooks?: HookLook[];
  reliability: Reliability; elapsedMs: number; interrupted: boolean; processedDuration?: number;
 };
 export type ReportSummary = {

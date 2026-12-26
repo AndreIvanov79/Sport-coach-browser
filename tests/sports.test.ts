@@ -4,6 +4,7 @@ import { makeReport } from "../src/core/report.ts";
 import { rank } from "../src/core/findings.ts";
 import { evaluate, metricsOnly } from "../src/sports/fitness.ts";
 import { combinations } from "../src/sports/punches.ts";
+import { findHooks, type ArmFrame } from "../src/sports/hooks.ts";
 import { guardHeight, guardFrom, guardWrist, elbowFrom, inFront, strikesToLook } from "../src/guard/verdict.ts";
 import { extensionEvents, rotationExtent } from "../src/sports/boxing.ts";
 import { recognise, rgFrames, scoreRoutine, splitDeduction } from "../src/sports/rg.ts";
@@ -137,4 +138,33 @@ test("rg rotation: fast turns are counted at 15 fps", () => {
  const steps = (spec: Parameters<typeof pose>[0]) => rgFrames(buildBody(trackAthlete(turning(spec)).samples, .65))!.steps.length;
  assert.ok(steps({ knee: 60, kneeR: 175 }) >= 6, "half turns on one leg");
  assert.equal(steps({}), 0, "a pivot on two flat feet is not a rotation");
+});
+
+// --- hooks: the close look at the arms ---
+type P2 = [number, number];
+/** Arm frames of 2 s at 30 fps with one move of the left arm at 1 s; `elbow` and `fist` by the fraction of the way, torso = 100 px. */
+function armFrames(elbow: (f: number) => P2, fist: (f: number) => P2, score = .8): ArmFrame[] {
+ const s: P2 = [300, 200], put = (p: P2): P2 => [s[0] + p[0], s[1] + p[1]];
+ return Array.from({ length: 61 }, (_, i) => {
+  const t = i / 30, f = Math.max(0, Math.min(1, t < 1.05 ? (t - .85) / .2 : 1 - (t - 1.05) / .25));
+  return { t, l: { s, e: put(elbow(f)), w: put(fist(f)), score }, r: { s: [260, 200], e: [250, 250], w: [270, 215], score: .8 }, hips: [280, 300] };
+ });
+}
+const mix = (a: P2, b: P2, f: number): P2 => [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f];
+test("a hook: bent all the way, elbow up, fist from the side; a jab with a lifted elbow and an uppercut are not", () => {
+ // The bent arm turns as one piece: the fist crosses from the outside to the inside at the shoulder's height.
+ const hook = findHooks(armFrames(f => mix([20, 45], [40, 5], f), f => mix([45, 5], [-15, 5], Math.max(0, f))));
+ assert.equal(hook.length, 1); assert.equal(hook[0].side, "l"); assert.equal(hook[0].hook, true); assert.ok(Math.abs(hook[0].time - 1.05) < .1);
+ const jab = findHooks(armFrames(f => mix([20, 45], [48, 0], f), f => mix([25, 5], [98, 0], f))); assert.ok(!jab.some(h => h.hook), "the arm gets long");
+ const upper = findHooks(armFrames(f => mix([15, 48], [30, 42], f), f => mix([30, 20], [45, -8], f))); assert.ok(!upper.some(h => h.hook), "the elbow is low and the forearm stands");
+ assert.deepEqual(findHooks(armFrames(f => mix([20, 45], [40, 5], f), f => mix([45, 5], [-15, 5], f), .1)), [], "unseen joints name nothing");
+});
+test("the close look names hooks in the report; a doubtful swing is neither a hook nor a jab", () => {
+ const fps = 30, base = { sport: "boxing" as const, exercise: "auto", fileName: "b.mp4", fps, threshold: .65, elapsedMs: 1, duration: 6, samples: samples(fps * 6, fps, (_, x) => { const ph = x % 1; return ph > .3 && ph < .55 ? sideArm(.95 - Math.abs(ph - .42) * 2) : sideArm(.3); }) };
+ const times = makeReport(base).strikes!.filter(s => s.clear && s.side === "l").map(s => s.time); assert.ok(times.length >= 5);
+ const hookLooks = [...times.slice(0, 4).map(time => ({ time, side: "l" as const, hook: true })), { time: times[4], side: "l" as const, hook: false }], r = makeReport({ ...base, hookLooks }), at = (x: number) => r.strikes!.filter(s => s.side === "l" && Math.abs(s.time - x) < .3);
+ for (const x of times.slice(0, 4)) { assert.equal(at(x).length, 1); assert.equal(at(x)[0].kind, "hook"); assert.equal(at(x)[0].clear, true); assert.equal(at(x)[0].extension, null); }
+ assert.equal(at(times[4])[0].kind, undefined); assert.equal(at(times[4])[0].clear, false);
+ const looks = strikesToLook(r.strikes!).map(q => ({ time: q.time, side: q.side, y: .5, elbow: null }));
+ assert.equal(makeReport({ ...base, hookLooks, guardLooks: looks }).findings.find(f => f.code === "guard_drop")?.params?.on, "hook");
 });
