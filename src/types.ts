@@ -68,7 +68,7 @@ export type Reliability = { suspectShare: number; frames: number };
  */
 /** Knuckles between the punches, torso lengths below the nose; null: not seen, or this hand is punching. */
 export type HandLook = { time: number; l: number | null; r: number | null };
-/** The head leaves the line and comes back while the hands stay and no punch is thrown. */
+/** The head leaves its place over the body and comes back, no punch at that moment. */
 export type Dodge = { time: number; start: number; end: number; kind: "duck" | "slip" | "sway"; drop: number; shift: number; /** A punch of the same boxer follows within a second. */ counter: boolean };
 /** From the close look at the arms: a hook, or a swing with only some of its signs. */
 export type HookLook = { time: number; side: 'l' | 'r'; hook: boolean };
