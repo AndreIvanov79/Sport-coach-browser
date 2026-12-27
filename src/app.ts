@@ -1,3 +1,4 @@
+import { metricsCsv } from "./core/csv.ts";
 import "./style.css";
 import type { Lang, ModelId, Report, Seed } from "./types.ts";
 import { profiles } from "./profiles.ts";
@@ -431,9 +432,8 @@ function exportJson() {
  download(new Blob([JSON.stringify(r)], { type: "application/json" }), profile.id + "-report-" + report.id.slice(0, 8) + ".json");
 }
 function exportCsv() {
- if (!report) return; const r = report, rows = ["time_s," + r.metrics.map(m => m.id).join(",")];
- r.samples.forEach((s, i) => rows.push(s.time.toFixed(4) + "," + r.metrics.map(m => m.series[i]?.toFixed(4) ?? "").join(",")));
- download(new Blob([rows.join("\n")], { type: "text/csv;charset=utf-8" }), profile.id + "-metrics-" + r.id.slice(0, 8) + ".csv");
+ if (!report) return;
+ download(new Blob([metricsCsv(report)], { type: "text/csv;charset=utf-8" }), profile.id + "-metrics-" + report.id.slice(0, 8) + ".csv");
 }
 async function save(quiet = false) {
  if (!report) return;
