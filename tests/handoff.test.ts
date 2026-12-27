@@ -17,7 +17,8 @@ const report = makeReport({ sport: "fitness", exercise: "squat", fileName: "Ив
 const memory = () => { const m = new Map<string, string>(); return { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v), removeItem: (k: string) => void m.delete(k), m }; };
 
 test("only Coach Desk Lite can turn coach mode on", () => {
-  assert.deepEqual(RETURN_TARGETS, ["coach_desk_lite_bot"]);
+  assert.equal(RETURN_TARGETS[0], "coach_desk_lite_bot"); assert.equal(RETURN_TARGETS.length, 4);
+  for (const bot of RETURN_TARGETS) assert.deepEqual(readCoachContext(new URL(analyzerUrl("rg", { ret: { bot } })).hash, memory()), { ret: { bot } }, bot);
   const url = analyzerUrl("fitness", { athlete: "Ab12Cd34", name: "Анна", ret: { bot: "coach_desk_lite_bot" } });
   const store = memory();
   assert.deepEqual(readCoachContext(new URL(url).hash, store), { ret: { bot: "coach_desk_lite_bot" }, athlete: "Ab12Cd34", name: "Анна" });

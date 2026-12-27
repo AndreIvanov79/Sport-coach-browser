@@ -11,7 +11,7 @@ export function coachTitle(ctx: CoachContext): string {
 }
 
 export function renderCoachBanner(host: HTMLElement, ctx: CoachContext, exit: () => void): void {
-  host.innerHTML = "<div class=\"coach-banner\" role=\"status\">" + icon("user", 22) + "<div><strong>" + esc(coachTitle(ctx)) + "</strong><p>" + esc(t("coach.hint")) + "</p></div>" +
+  host.innerHTML = "<div class=\"coach-banner\" role=\"status\">" + icon("user", 22) + "<div><strong>" + esc(coachTitle(ctx)) + "</strong><p>" + esc(t("coach.hint", { bot: "@" + ctx.ret.bot })) + "</p></div>" +
     "<button class=\"text-button\" id=\"coach-exit\">" + esc(t("coach.exit")) + "</button></div>";
   host.hidden = false;
   (host.querySelector("#coach-exit") as HTMLButtonElement).onclick = exit;
@@ -29,7 +29,7 @@ export async function renderCoachPanel(section: HTMLElement, r: Report, ctx: Coa
     ? "<button class=\"primary\" data-open=\"tme\">" + icon("arrow", 18) + " <span>" + esc(t("coach.save")) + "</span></button>"
     : (first === "web" ? ["web", "app"] as const : ["app", "web"] as const).map(kind => "<button class=\"" + (kind === first ? "primary" : "small-button") + "\" data-open=\"" + kind + "\">" + (kind === first ? icon("arrow", 18) + " " : "") + "<span>" + esc(t(kind === "web" ? "coach.openWeb" : "coach.openApp")) + "</span></button>").join("");
   panel.innerHTML = "<div class=\"section-heading\"><div><div class=\"eyebrow\"><span></span><b>COACH DESK LITE</b></div><h3>" + esc(coachTitle(ctx)) + "</h3></div>" + icon("user", 20) + "</div>" +
-    "<p class=\"muted\">" + esc(t("coach.panelText")) + "</p>" +
+    "<p class=\"muted\">" + esc(t("coach.panelText", { bot: "@" + ctx.ret.bot })) + "</p>" +
     (phone ? "" : "<p class=\"mini muted\">" + esc(t("coach.desktopHint")) + "</p>") +
     "<div class=\"coach-buttons\">" + buttons + "<button class=\"small-button\" data-share>" + icon("arrow", 16) + " <span>" + esc(t("share.button")) + "</span></button></div>" +
     "<details class=\"coach-what\"><summary>" + esc(t("coach.what")) + "</summary><div data-what class=\"mini muted\">" + esc(t("share.making")) + "</div></details>";
@@ -66,7 +66,7 @@ export async function renderCoachPanel(section: HTMLElement, r: Report, ctx: Coa
         a.href = kind === "web" ? summary.links.web : summary.links.tme; a.target = "_blank"; a.rel = "noopener";
         document.body.append(a); a.click(); a.remove();
       }
-      toast(t("coach.opened"));
+      toast(t("coach.opened", { bot: "@" + ctx.ret.bot }));
       setTimeout(() => open.forEach(x => x.disabled = false), 1500);
     };
   }
