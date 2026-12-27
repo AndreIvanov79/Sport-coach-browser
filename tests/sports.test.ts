@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { makeReport } from "../src/core/report.ts";
 import { rank } from "../src/core/findings.ts";
+import { workingSet } from "../src/core/reps.ts";
 import { evaluate, metricsOnly } from "../src/sports/fitness.ts";
 import { combinations } from "../src/sports/punches.ts";
 import { findHooks, type ArmFrame } from "../src/sports/hooks.ts";
@@ -32,6 +33,18 @@ test("ambiguous geometry yields candidates instead of a guess (lunge vs split sq
  const metrics = [m("leftKnee", 85, 175), m("rightKnee", 88, 175), m("leftHip", 80, 175), m("rightHip", 150, 176)];
  const r = metricsOnly({ metrics, s: { hipAsymmetry: 70, footSplit: 1.2, bodyHorizontal: 0 }, driverGroup: "knee" });
  assert.equal(r?.element, null); assert.deepEqual(r?.candidates, ["lunge", "split_squat"]);
+ const named = (footTravel: number) => metricsOnly({ metrics, s: { hipAsymmetry: 70, footSplit: 1.2, bodyHorizontal: 0, footTravel }, driverGroup: "knee" })?.element;
+ assert.equal(named(.1), "split_squat"); assert.equal(named(.9), "lunge");
+});
+test("the set is found among walking, bending and noise; a pause between sets and a slow last repetition are fine", () => {
+ const fps = 15, t = Array.from({ length: fps * 46 }, (_, i) => i / fps), noise = (i: number) => 3 * Math.sin(i * 12.9898) , rep = (x: number, len: number) => 170 - 45 * (1 - Math.cos(2 * Math.PI * x / len));
+ // 0–6 s walk and bend, 6–20 s seven repetitions, pause, 28–38 s five more, the last one slow; then to the camera.
+ const knee = t.map((x, i) => noise(i) + (x < 6 ? 120 + 55 * Math.sin(x * 2.7) * Math.cos(x) : x < 20 ? rep((x - 6) % 2, 2) : x < 28 ? 170 : x < 36 ? rep((x - 28) % 2, 2) : x < 39 ? rep(x - 36, 3) : 165 - 60 * Math.max(0, Math.sin((x - 39) * .9))));
+ const trunk = t.map(x => x > 2 && x < 4 || x > 40 ? 85 : 20), w = workingSet([{ id: "leftKnee", series: knee }], t, undefined, trunk);
+ assert.equal(w?.cycles.length, 12); assert.equal(w?.inverted, false); assert.ok(w!.cycles[0].start >= 5.5 && w!.cycles[11].end <= 39.5);
+ assert.equal(workingSet([{ id: "leftKnee", series: t.map((_, i) => 150 + noise(i)) }], t), null, "standing still is not a set");
+ const wander = (seed: number) => { let r = seed, v = 170; const rnd = () => (r = r * 16807 % 2147483647) / 2147483647, out: number[] = []; while (out.length < t.length) { const to = 70 + 105 * rnd(), n = 6 + Math.floor(39 * rnd()); for (let k = 1; k <= n; k++) out.push(v + (to - v) * (1 - Math.cos(Math.PI * k / n)) / 2); v = to; } return out.slice(0, t.length); };
+ assert.ok(Array.from({ length: 60 }, (_, k) => workingSet([{ id: "leftKnee", series: wander((k + 1) * 7919) }], t)).filter(Boolean).length <= 9, "random movement is rarely a set");
 });
 test("strike detection needs extension and retraction", () => {
  const t = Array.from({ length: 60 }, (_, i) => i / 30);
