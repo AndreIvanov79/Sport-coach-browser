@@ -5,6 +5,10 @@ import { rank } from "../src/core/findings.ts";
 import { evaluate, metricsOnly } from "../src/sports/fitness.ts";
 import { combinations } from "../src/sports/punches.ts";
 import { findHooks, type ArmFrame } from "../src/sports/hooks.ts";
+import { KEY_FIGURES, isKey, keyScalars, verdict } from "../src/core/keys.ts";
+import { en } from "../src/i18n/en.ts";
+import { ru } from "../src/i18n/ru.ts";
+import { ro } from "../src/i18n/ro.ts";
 import { metricsCsv } from "../src/core/csv.ts";
 import { crowdedShots } from "../src/ui/who.ts";
 import { dodges } from "../src/sports/defense.ts";
@@ -170,7 +174,7 @@ test("the close look names hooks in the report; a doubtful swing is neither a ho
  const csv = metricsCsv(r).split("\n"); assert.ok(csv[0].startsWith("time_s,strike,side,")); assert.equal(csv.length, r.samples.length + 1); assert.equal(csv.filter(l => l.includes(",hook,left,")).length, 4);
  // Only straight punches open the elbow: the hooks and the unnamed swing give nothing to these two figures.
  assert.ok(r.strikes!.filter(q => q.limb === "arm" && q.kind !== "straight").every(q => q.extension === null && q.velocity === null)); assert.ok(r.strikes!.some(q => q.kind === "straight" && q.extension !== null));
- assert.equal(makeReport({ ...base, hookLooks: times.map(time => ({ time, side: "l" as const, hook: true })) }).scalars.find(q => q.id === "extension")?.reason, "straights");
+ assert.equal(makeReport({ ...base, hookLooks: times.map(time => ({ time, side: "l" as const, hook: true })) }).scalars.find(q => q.id === "fullStraights")?.reason, "straights");
  assert.equal(at(times[4])[0].kind, undefined); assert.equal(at(times[4])[0].clear, false);
  const looks = clearArms(r.strikes!).map(q => ({ time: q.time, side: q.side, y: .6, elbow: null }));
  assert.equal(makeReport({ ...base, hookLooks, guardLooks: looks }).findings.find(f => f.code === "guard_drop")?.params?.on, "hook");
@@ -217,4 +221,20 @@ test("head off the line: no punch at that moment; a step with it is fine, a walk
  assert.equal(find(clip(60, 10, 0), [2.1]).length, 0, "together with a punch"); assert.equal(find(clip(60, 10, 0, 130)).length, 0, "an arm thrown out is a punch");
  assert.deepEqual(find(clip(60, 10, 0, 0, 110)).map(d => d.kind), ["slip"], "with a step"); assert.equal(find(clip(0, 60, 50, 0, 0, .4)).length, 0, "walking to the camera");
  assert.equal(find(clip(60, 10, 0), [2.8])[0].counter, true); assert.equal(find(clip(12, 5, 0)).length, 0, "a small sway of the stance");
+});
+
+test("key figures: the straights thrown to the end, the fastest one with its moment; better or worse by the figure's own direction", () => {
+ const fps = 30, r = makeReport({ sport: "boxing", exercise: "auto", fileName: "b.mp4", fps, threshold: .65, elapsedMs: 1, duration: 6, samples: samples(fps * 6, fps, (_, x) => { const ph = x % 1; return ph > .3 && ph < .55 ? sideArm(.95 - Math.abs(ph - .42) * 2) : sideArm(.3); }) });
+ const keys = keyScalars(r), get = (id: string) => keys.find(s => s.id === id), straights = r.strikes!.filter(s => s.kind === "straight" && s.clear && s.extension !== null);
+ assert.equal(get("fullStraights")?.value, 100 * straights.filter(s => s.extension! >= 150).length / straights.length);
+ assert.equal(get("punchSpeed")?.time, straights.find(s => s.velocity === get("punchSpeed")!.value)?.time);
+ assert.ok(keys.every(s => isKey("boxing", s.id))); assert.ok(!isKey("boxing", "rotationBest"));
+ const k = KEY_FIGURES.boxing; assert.equal(verdict(k.guardDrops, 60, 30), "better"); assert.equal(verdict(k.guardDrops, 30, 60), "worse"); assert.equal(verdict(k.fullStraights, 50, 90), "better"); assert.equal(verdict(k.handsLow, 30, 35), null);
+ for (const sport of ["boxing", "fitness", "rg"] as const) for (const id of Object.keys(KEY_FIGURES[sport])) for (const l of [en, ru, ro]) { assert.ok(("s." + id) in l, id); assert.ok(("sd." + id) in l, id); }
+});
+test("squats to parallel: only for squats, by the hip against the knee", () => {
+ const fps = 15, squat = (deep: number) => samples(fps * 12, fps, (_, t) => { const p = pose({ knee: 125 + deep * Math.cos(2 * Math.PI * t / 2) }); return p; });
+ const make = (exercise: string) => makeReport({ sport: "fitness", exercise, fileName: "s.mp4", fps, threshold: .65, elapsedMs: 1, duration: 12, samples: squat(50) });
+ const v = make("squat").scalars.find(s => s.id === "deepReps")?.value; assert.ok(v !== null && v !== undefined && v >= 0 && v <= 100);
+ assert.equal(make("curl").scalars.find(s => s.id === "deepReps")?.value, null);
 });

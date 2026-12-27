@@ -8,6 +8,7 @@ import { decodeSummary, toSummary } from "../src/handoff/summary.ts";
 import { analyzerUrl } from "../src/handoff/handoff.ts";
 import { RETURN_TARGETS } from "../src/handoff/targets.ts";
 import { cardCrop, cardFigures, cardFindings, cardSample } from "../src/ui/share-card.ts";
+import { keyScalars } from "../src/core/keys.ts";
 import type { Report } from "../src/types.ts";
 import { pose, samples } from "./fixtures.ts";
 
@@ -46,7 +47,7 @@ test("the summary carries numbers and codes only, and decodes back", async () =>
   assert.deepEqual(back, out.summary);
   assert.equal(back?.id, report.id); assert.equal(back?.a, "Ab12Cd34"); assert.equal(back?.in, "x7Yq");
   assert.equal(back?.s, "f"); assert.equal(back?.e, "squat"); assert.equal(back?.n, 6); assert.equal(back?.d, 120);
-  assert.deepEqual(Object.keys(back!.k), report.scalars.filter(s => s.value !== null).map(s => s.id).slice(0, Object.keys(back!.k).length));
+  assert.deepEqual(Object.keys(back!.k), keyScalars(report).filter(s => s.value !== null).map(s => s.id).slice(0, Object.keys(back!.k).length));
   assert.doesNotMatch(JSON.stringify(back), /IMG_0042|Иван|mp4/);
   assert.match(out.links.web, /^https:\/\/web\.telegram\.org\/k\/#\?tgaddr=tg%3A%2F%2Fresolve%3Fdomain%3Dcoach_desk_lite_bot%26startapp%3Dr[01]_/);
 });

@@ -1,5 +1,6 @@
 // Coach mode: the analyzer was opened from the Coach Desk Lite Mini App (coach-lite SPEC, sections 5.5-6.4).
 // summary.ts and handoff.ts are byte-identical copies from coach-lite/shared; this file is the analyzer's glue.
+import { keyScalars } from "../core/keys.ts";
 import type { Report } from "../types.ts";
 import { buildFragment, parseFragment, returnLinks, type CoachContext, type ReturnLinks } from "./handoff.ts";
 import { encodeSummary, toSummary, type Encoded } from "./summary.ts";
@@ -38,7 +39,7 @@ export type CoachSummary = Encoded & { links: ReturnLinks };
 export async function coachSummary(r: Report, ctx: CoachContext): Promise<CoachSummary> {
   const summary = toSummary({
     id: r.id, sport: r.sport, exercise: r.exercise, detected: r.exerciseInfo?.detected ?? null, createdAt: r.createdAt,
-    duration: r.duration, coverage: r.coverage, count: reportCount(r), scalars: r.scalars, findings: r.findings
+    duration: r.duration, coverage: r.coverage, count: reportCount(r), scalars: keyScalars(r), findings: r.findings
   }, { athlete: ctx.athlete, inbox: ctx.inbox });
   const encoded = await encodeSummary(summary);
   return { ...encoded, links: returnLinks(ctx.ret, encoded.param) };

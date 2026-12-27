@@ -254,10 +254,12 @@ export function analyzeRg(c: SportContext): SportResult {
  const balances = events.filter(e => e.action === "balance" && e.hold !== null);
  const turns = events.filter(e => e.action === "rotation").reduce((a, e) => a + (e.turns ?? 0), 0);
  const lift = metricById(c.metrics, "legLift"), trunk = metricById(c.metrics, "trunk");
+ /** The moment to look at: the first frame that reaches the shown value. */
+ const peak = (m: typeof split) => { const i = m && m.max !== null ? m.series.findIndex(v => v !== null && v >= m.max!) : -1; return i < 0 ? {} : { time: b.times[i] }; };
  const scalars: Scalar[] = [
-  scalar("elements", events.length, "count", 0), scalar("leaps", count("leap"), "count", 0), scalar("balances", count("balance"), "count", 0), scalar("rotationTurns", turns, "turns", 1),
-  scalar("maxSplit", split?.max ?? null, "deg", 0), scalar("maxLegLift", lift?.max ?? null, "deg", 0), scalar("maxTrunk", trunk?.max ?? null, "deg", 0),
-  scalar("longestBalance", balances.length ? Math.max(...balances.map(e => e.hold!)) : null, "s", 1),
+  scalar("elements", events.length, "count", 0), scalar("leaps", count("leap"), "count", 0), scalar("balances", count("balance"), "count", 0), scalar("rotationTurns", turns || null, "turns", 1),
+  scalar("maxSplit", split?.max ?? null, "deg", 0, peak(split)), scalar("maxLegLift", lift?.max ?? null, "deg", 0, peak(lift)), scalar("maxTrunk", trunk?.max ?? null, "deg", 0),
+  scalar("longestBalance", balances.length ? Math.max(...balances.map(e => e.hold!)) : null, "s", 1, balances.length ? { time: [...balances].sort((x, y) => y.hold! - x.hold!)[0].peak } : {}),
   scalar("dBody", score.d.value, "points", 2), scalar("eDeductions", score.e.total, "points", 2)
  ];
  const cycles = events.map(e => ({ start: e.start, peak: e.peak, end: e.end }));

@@ -1,4 +1,6 @@
+import { isKey, keyScalars } from "../core/keys.ts";
 import { GUARD_DOWN, GUARD_UP } from "../guard/verdict.ts";
+import { FULL_EXT } from "../sports/boxing.ts";
 import type { Finding, Strike, Report, Scalar } from "../types.ts";
 import { t } from "../i18n/index.ts";
 import { profiles } from "../profiles.ts";
@@ -32,20 +34,32 @@ function findingHtml(r: Report, f: Finding, video: boolean): string {
  return "<article class=\"finding " + f.tone + (f.focus ? " focus" : "") + "\"><span class=\"finding-dot\"></span><div>" + (f.focus ? "<div class=\"focus-label\">" + icon("star", 13) + " " + t("app.focus") + "</div>" : "") +
   "<h4>" + esc(findingTitle(r, f)) + " " + share + "</h4><p>" + esc(findingDetail(r, f)) + "</p>" + timeChips(f, video) + "</div></article>";
 }
+/** Enough was seen to say that nothing repeats; with less the panel says what to film instead. */
+const judged = (r: Report): boolean => r.sport === "boxing" ? !r.findings.some(f => f.code === "few_clear") && (r.strikes?.filter(x => x.clear).length ?? 0) >= 3 : r.sport === "fitness" ? r.cycles.length >= 3 : (r.rg?.events.length ?? 0) > 0;
 function findingsPanel(r: Report, video: boolean): string {
  const groups: [string, Finding[]][] = [
   ["faults", r.findings.filter(f => f.kind === "fault")], ["strengths", r.findings.filter(f => f.kind === "strength")],
   ["info", r.findings.filter(f => f.kind === "info" || (!f.kind))], ["quality", r.findings.filter(f => f.kind === "quality")]
  ];
  return "<section class=\"panel findings\"><div class=\"section-heading\"><h3>" + t("report.findings") + "</h3><span class=\"mini muted\">" + t("report.findingsNote") + "</span></div>" +
+  (!groups[0][1].length && judged(r) ? "<p class=\"no-faults\">" + t("sum.noFault") + "</p>" : "") +
   groups.filter(([, list]) => list.length).map(([key, list]) => (key === "quality" ? "<details class=\"quality\"><summary>" + t("report.group." + key) + " · " + list.length + "</summary>" : "<div class=\"finding-group\"><div class=\"group-label\">" + t("report.group." + key) + "</div>") +
    list.map(f => findingHtml(r, f, video)).join("") + (key === "quality" ? "</details>" : "</div>")).join("") + "</section>";
 }
-function scalarRows(list: Scalar[], threshold = 0): string {
- const shown = list.filter(s => s.value !== null), hidden = list.filter(s => s.value === null);
- const row = (s: Scalar) => "<div class=\"metric-row\"><span>" + esc(t("s." + s.id)) + "<small>" + esc(t("sd." + s.id)) + "</small></span><span><strong>" + valueWithUnit(s.value, s.unit, s.digits ?? 1) + "</strong>" + (s.reason ? "<small>" + esc(s.reason === "feet" && threshold > .7 ? t("reason.strict", { value: Math.round(threshold * 100) }) : t("reason." + s.reason)) + "</small>" : "") + "</span></div>";
- return shown.map(row).join("") + (hidden.length ? "<details class=\"unassessed\"><summary>" + t("report.notAssessable", { count: hidden.length }) + "</summary>" + hidden.map(row).join("") + "</details>" : "");
+const timeLink = (time: number, video: boolean) => "<button class=\"time-link\" data-time=\"" + time + "\"" + (video ? "" : " disabled") + ">" + formatTimePrecise(time) + "</button>";
+/** The figures the athlete works with: a plain name, a value, the moment to look at. What could not be judged says why. */
+function keyRows(r: Report, video: boolean): string {
+ const why = (s: Scalar) => s.reason === "feet" && r.threshold > .7 ? t("reason.strict", { value: Math.round(r.threshold * 100) }) : t("reason." + s.reason);
+ // The speed is an angle a second: the punch itself says more than the number.
+ const row = (s: Scalar) => s.id === "punchSpeed" && s.value !== null && s.time !== undefined ? "<div class=\"metric-row\"><span>" + esc(t("s." + s.id)) + "<small>" + esc(t("sd." + s.id)) + "</small></span><span>" + timeLink(s.time, video) + "<small>" + valueWithUnit(s.value, s.unit, 0) + "</small></span></div>" : "<div class=\"metric-row\"><span>" + esc(t("s." + s.id)) + "<small>" + esc(t("sd." + s.id)) + "</small></span><span><strong>" + valueWithUnit(s.value, s.unit, s.digits ?? 1) + "</strong>" + (s.value !== null && s.time !== undefined ? timeLink(s.time, video) : s.value === null && s.reason ? "<small>" + esc(why(s)) + "</small>" : "") + "</span></div>";
+ // The D and E of gymnastics have a panel of their own above.
+ const list = keyScalars(r).filter(s => s.id !== "dBody" && s.id !== "eDeductions"), shown = list.filter(s => s.value !== null), hidden = list.filter(s => s.value === null && s.reason);
+ const get = (id: string) => r.scalars.find(s => s.id === id)?.value ?? null, tempo = [get("towardTime"), get("pauseTime"), get("awayTime")];
+ return shown.map(row).join("") + (tempo[0] !== null && tempo[2] !== null ? "<div class=\"metric-row\"><span>" + t("s.tempo") + "<small>" + t("sd.tempo") + "</small></span><span><strong>" + tempo.map(v => num(v ?? 0, 1)).join(" – ") + " " + t("u.s") + "</strong></span></div>" : "") + (shown.length || hidden.length ? "" : "<p class=\"muted\">" + t("report.noFigures") + "</p>") +
+  (hidden.length ? "<details class=\"unassessed\"><summary>" + t("report.notAssessable", { count: hidden.length }) + "</summary>" + hidden.map(row).join("") + "</details>" : "");
 }
+/** All the other measurements, for those who want them. */
+const otherRows = (r: Report) => r.scalars.filter(s => s.value !== null && !isKey(r.sport, s.id)).map(s => "<div class=\"metric-row\"><span>" + esc(t("s." + s.id)) + "<small>" + esc(t("sd." + s.id)) + "</small></span><span><strong>" + valueWithUnit(s.value, s.unit, s.digits ?? 1) + "</strong></span></div>").join("");
 /** The other hand at the punch in a word: the coach reads "dropped", not "-0.61 of the torso". */
 function guardWord(r: Report, s: Strike): string {
  if (s.guard === null) return "none"; const [up, down] = r.guardLooks ? [GUARD_UP, GUARD_DOWN] : [.25, .3];
@@ -65,11 +79,12 @@ function strikeName(s: Strike): string {
 function detailTable(r: Report, video: boolean): string {
  const tl = (time: number) => "<button class=\"time-link\" data-time=\"" + time + "\"" + (video ? "" : " disabled") + ">" + formatTimePrecise(time) + "</button>";
  const deg = (v: number | null) => valueWithUnit(v, "deg", 0), sec = (v: number | null) => valueWithUnit(v, "s", 2);
- if (r.reps?.length) return "<section class=\"panel table-panel\"><div class=\"section-heading\"><h3>" + t("report.reps") + "</h3><span class=\"mini muted\">" + t("report.repsNote") + "</span></div><div class=\"scroll\"><table><thead><tr><th>#</th><th>" + t("col.time") + "</th><th>" + t("col.duration") + "</th><th>" + t("col.tempo") + "</th><th>" + t("col.range") + "</th><th>" + t("col.asym") + "</th><th>" + t("col.sag") + "</th><th>" + t("col.elbow") + "</th></tr></thead><tbody>" +
-  r.reps.map(x => "<tr><td>" + x.index + "</td><td>" + tl(x.peak) + "</td><td>" + sec(x.duration) + "</td><td>" + [x.toward, x.pause, x.away].map(v => num(v, 2)).join(" / ") + "</td><td>" + deg(x.driverMin) + "–" + deg(x.driverMax) + "</td><td>" + deg(x.asymmetry) + "</td><td>" + valueWithUnit(x.hipSag, "torso", 2) + "</td><td>" + deg(x.elbowMin) + "–" + deg(x.elbowMax) + "</td></tr>").join("") + "</tbody></table></div></section>";
+ if (r.reps?.length) return "<section class=\"panel table-panel\"><div class=\"section-heading\"><h3>" + t("report.reps") + "</h3><span class=\"mini muted\">" + t("report.repsNote") + "</span></div><div class=\"scroll\"><table><thead><tr><th>#</th><th>" + t("col.time") + "</th><th>" + t("col.duration") + "</th><th>" + t("col.tempo") + "</th><th>" + t("col.range") + "</th><th>" + t("col.asym") + "</th></tr></thead><tbody>" +
+  r.reps.map(x => "<tr><td>" + x.index + "</td><td>" + tl(x.peak) + "</td><td>" + sec(x.duration) + "</td><td>" + [x.toward, x.pause, x.away].map(v => num(v, 1)).join(" – ") + "</td><td>" + deg(x.driverMin) + "–" + deg(x.driverMax) + "</td><td>" + deg(x.asymmetry) + "</td></tr>").join("") + "</tbody></table></div></section>";
  const clear = r.strikes?.filter(x => x.clear) ?? [];
- if (clear.length) return "<section class=\"panel table-panel\"><div class=\"section-heading\"><h3>" + t("report.strikes") + "</h3><span class=\"mini muted\">" + t("report.strikesNote") + "</span></div><div class=\"scroll\"><table><thead><tr><th>" + t("col.time") + "</th><th>" + t("col.limb") + "</th><th>" + t("col.punch") + "</th><th>" + t("col.extension") + "</th><th>" + t("col.speed") + "</th><th>" + t("col.guard") + "</th><th>" + t("col.rotation") + "</th><th>" + t("col.standing") + "</th></tr></thead><tbody>" +
-  clear.map(x => "<tr><td>" + tl(x.time) + "</td><td>" + t("side." + x.side) + " · " + t("limb." + x.limb) + "</td><td>" + strikeName(x) + "</td><td>" + deg(x.extension) + "</td><td>" + valueWithUnit(x.velocity, "dps", 0) + "</td><td class=\"" + (guardWord(r, x) === "down" ? "low" : "") + "\">" + (x.limb === "arm" ? t("guard." + guardWord(r, x)) : "—") + "</td><td>" + deg(x.rotation) + "</td><td>" + deg(x.standingKnee) + "</td></tr>").join("") + "</tbody></table></div></section>";
+ const arm = (x: Strike) => x.limb === "leg" || x.kind !== "straight" || x.extension === null ? "—" : t(x.extension >= FULL_EXT ? "arm.full" : "arm.short");
+ if (clear.length) return "<section class=\"panel table-panel\"><div class=\"section-heading\"><h3>" + t("report.strikes") + "</h3><span class=\"mini muted\">" + t("report.strikesNote") + "</span></div><div class=\"scroll\"><table><thead><tr><th>" + t("col.time") + "</th><th>" + t("col.punch") + "</th><th>" + t("col.guard") + "</th><th>" + t("col.arm") + "</th></tr></thead><tbody>" +
+  clear.map(x => "<tr><td>" + tl(x.time) + "</td><td>" + t("side." + x.side) + " · " + (x.kind || x.limb === "leg" ? strikeName(x) : t("punch.unnamed")) + "</td><td class=\"" + (guardWord(r, x) === "down" ? "low" : "") + "\">" + (x.limb === "arm" ? t("guard." + guardWord(r, x)) : "—") + "</td><td class=\"" + (arm(x) === t("arm.short") ? "low" : "") + "\">" + arm(x) + "</td></tr>").join("") + "</tbody></table></div></section>";
  if (r.rg?.events.length) return "<section class=\"panel table-panel\"><div class=\"section-heading\"><h3>" + t("report.events") + "</h3><span class=\"mini muted\">" + t("report.eventsNote") + "</span></div><div class=\"scroll\"><table><thead><tr><th>#</th><th>" + t("col.time") + "</th><th>" + t("col.action") + "</th><th>" + t("col.element") + "</th><th>FIG</th><th>" + t("col.shape") + "</th><th>" + t("col.holdTurns") + "</th><th>" + t("col.deductions") + "</th></tr></thead><tbody>" +
   r.rg.events.map(e => "<tr><td>" + e.id + "</td><td>" + tl(e.peak) + "</td><td>" + t("rg.action." + e.action) + "</td><td>" + esc(e.element ? t("rg.el." + e.element) : "—") + "</td><td>" + (e.family ? esc(e.family) + " · " + num(e.baseValue, 1) : "—") + "</td><td>" +
    [["split_deg", "split"], ["free_leg_lift_deg", "lift"], ["trunk_lean_deg", "lean"]].map(([k, l]) => t("abbr." + l) + " " + deg(e.props[k] ?? null)).join(" · ") + "</td><td>" + (e.hold !== null ? sec(e.hold) + (e.holdBounded ? "" : "*") : e.turns ? num(e.turns, 1) + " " + t("u.turns") : "—") + "</td><td>" +
@@ -88,27 +103,13 @@ function rgScorePanel(r: Report): string {
   "<p class=\"mini muted\">" + t("rg.score.final") + "</p><details class=\"unassessed\"><summary>" + t("rg.score.notAssessed") + "</summary><ul>" + s.notAssessed.map(k => "<li>" + t("rg.na." + k) + "</li>").join("") + "</ul></details></section>";
 }
 function summaryCards(r: Report): string {
- const card = (label: string, value: string, small: string, note: string) => "<div class=\"summary-card\"><span>" + label + "</span><strong>" + value + "<small>" + small + "</small></strong><p>" + note + "</p></div>";
- const cards = [card(t("sum.coverage"), String(Math.round(r.coverage * 100)), "%", t("sum.coverageNote"))];
- if (r.sport === "fitness") {
-  cards.push(card(t("sum.reps"), r.driver ? String(r.cycles.length) : "—", r.driver ? t("sum.repsUnit") : "", r.driver ? t("sum.repsNote", { metric: t("m." + r.driver) }) : t("sum.noDriver")));
-  const ex = r.exerciseInfo;
-  cards.push(card(t("sum.exercise"), ex?.detected ? esc(exName(ex.detected)) : "—", "", ex ? t("exstatus." + ex.status) : ""));
- } else if (r.sport === "boxing") {
-  const d = r.scalars.find(x => x.id === "guardDrops");
-  cards.push(card(t("s.guardDrops"), valueWithUnit(d?.value ?? null, "pct", 0), "", t(d?.value == null ? "reason." + (d?.reason ?? "few") : "sd.guardDrops")));
-  const g = r.scalars.find(x => x.id === "handsLow");
-  cards.push(card(t("s.handsLow"), valueWithUnit(g?.value ?? null, "pct", 0), "", t(g?.value == null ? "reason.hidden" : "sd.handsLow")));
- } else if (r.rg) {
-  cards.push(card(t("sum.elements"), String(r.rg.events.length), "", t("sum.elementsNote")));
-  cards.push(card(t("sum.dEstimate"), num(r.rg.score.d.value, 1), "", t("sum.dNote")));
- }
- cards.push(card(t("sum.processing"), num(r.elapsedMs / 1000, 1), t("u.s"), t("sum.processingNote", { fps: r.fps, model: r.modelId ?? "lite", decode: t("decode." + (r.source === "live" ? "live" : r.decode ?? "seek")) })));
- return "<div class=\"summary-grid\">" + cards.join("") + "</div>";
+ const card = (label: string, value: string, note: string) => "<div class=\"summary-grid\"><div class=\"summary-card\"><span>" + label + "</span><strong>" + value + "</strong><p>" + note + "</p></div></div>";
+ if (r.sport === "fitness" && r.driver) return card(t("s.reps"), String(r.cycles.length), r.exerciseInfo?.detected ? esc(exName(r.exerciseInfo.detected)) : "");
+ return r.rg?.events.length ? card(t("sum.elements"), String(r.rg.events.length), t("sum.elementsNote")) : "";
 }
 function exercisePanel(r: Report): string {
  const ex = r.exerciseInfo; if (!ex || !ex.checks.length) return "";
- return "<details class=\"panel details\"><summary>" + t("report.checks") + "</summary><ul class=\"checks\">" + ex.checks.map(c => "<li class=\"" + c.result + "\">" + esc(c.check) + (c.measured !== undefined ? " → <b>" + esc(c.measured) + "</b>" : "") + " · " + t("check." + c.result) + "</li>").join("") + "</ul><p class=\"mini muted\">" + t("report.checksNote") + "</p></details>";
+ return "<details class=\"details\"><summary>" + t("report.checks") + "</summary><ul class=\"checks\">" + ex.checks.map(c => "<li class=\"" + c.result + "\">" + esc(c.check) + (c.measured !== undefined ? " → <b>" + esc(c.measured) + "</b>" : "") + " · " + t("check." + c.result) + "</li>").join("") + "</ul><p class=\"mini muted\">" + t("report.checksNote") + "</p></details>";
 }
 export function renderReport(el: HTMLElement, r: Report, hooks: ReportHooks): { playhead: (time: number) => void } {
  const p = profiles[r.sport], video = hooks.hasVideo(), times = r.samples.map(s => s.time);
@@ -119,19 +120,23 @@ export function renderReport(el: HTMLElement, r: Report, hooks: ReportHooks): { 
  }).join("");
  el.innerHTML =
   "<div class=\"report-heading\"><div><div class=\"eyebrow\">" + t(r.interrupted ? "report.partial" : "report.done") + "</div><h2>" + t("report.title") + "</h2><p class=\"muted\">" + esc(r.fileName) + " · " + esc(movement) + " · " + formatTime(r.duration) + " · " + t("report.frames", { count: r.samples.length }) + "</p></div><div class=\"report-actions\">" +
-  "<button class=\"small-button\" id=\"save-report\">" + icon("history", 16) + " " + t("app.save") + "</button><button class=\"small-button\" id=\"export-json\">JSON</button><button class=\"small-button\" id=\"export-csv\">CSV</button><button class=\"small-button\" id=\"print-report\">" + t("app.print") + "</button>" +
+  "<button class=\"small-button\" id=\"save-report\">" + icon("history", 16) + " " + t("app.save") + "</button><button class=\"small-button\" id=\"print-report\">" + t("app.print") + "</button>" +
   (hooks.pickAthlete ? "<button class=\"small-button\" id=\"pick-athlete\">" + icon("user", 16) + " " + t("ctl.athlete") + "</button>" : "") +
   (!video ? "<button class=\"small-button\" id=\"attach-video\">" + icon("attach", 16) + " " + t("app.attach") + "</button>" : "") +
   (hooks.reanalyze ? "<button class=\"small-button\" id=\"reanalyze\">" + icon("refresh", 16) + " " + t("app.reanalyze") + "</button>" : "") + "</div></div>" +
   summaryCards(r) +
-  "<div class=\"notice\">" + icon("help", 19) + "<p>" + esc(t("sport." + r.sport + ".scope")) + " " + t("report.scopeTail", { pct: Math.round(r.threshold * 100) }) + "</p></div>" +
+  "<div class=\"report-grid\">" + findingsPanel(r, video) + "<section class=\"panel\"><div class=\"section-heading\"><h3>" + t("report.technique") + "</h3><span class=\"mini muted\">" + t("report.techniqueNote") + "</span></div><div class=\"metrics-table\">" + keyRows(r, video) + "</div></section></div>" +
   rgScorePanel(r) +
-  "<div class=\"report-grid\">" + findingsPanel(r, video) + "<section class=\"panel\"><div class=\"section-heading\"><h3>" + t("report.technique") + "</h3><span class=\"mini muted\">" + t("report.techniqueNote") + "</span></div><div class=\"metrics-table\">" + scalarRows(r.scalars, r.threshold) + "</div></section></div>" +
   detailTable(r, video) + dodgeTable(r, video) +
-  "<section class=\"panel graph-panel\"><div class=\"section-heading\"><h3>" + t("report.chart") + "</h3><select id=\"chart-metric\" aria-label=\"" + t("report.chart") + "\">" + r.metrics.map(m => "<option value=\"" + m.id + "\"" + (m.id === r.driver ? " selected" : "") + ">" + esc(t("m." + m.id)) + "</option>").join("") + "</select></div><p class=\"mini muted\" id=\"chart-description\"></p><div class=\"chart-wrap\" id=\"chart\"></div><p class=\"mini muted\">" + t("report.chartNote") + "</p></section>" +
-  "<section class=\"panel\"><div class=\"section-heading\"><h3>" + t("report.metrics") + "</h3><span class=\"mini muted\">" + t("report.metricsNote") + "</span></div><div class=\"metrics-table\"><div class=\"metric-row table-head\"><span>" + t("col.metric") + "</span><span>" + t("col.value") + "</span><span>" + t("col.coverage") + "</span></div>" + metricRows + "</div></section>" +
+  "<details class=\"panel details specialist\" id=\"specialist\"><summary>" + t("report.specialist") + "</summary><p class=\"mini muted\">" + t("report.specialistNote") + "</p>" +
+  "<p class=\"mini\">" + t("sum.coverage") + ": <b id=\"coverage-value\">" + Math.round(r.coverage * 100) + "%</b> " + t("sum.coverageNote") + ". " + t("sum.processing") + ": " + num(r.elapsedMs / 1000, 1) + " " + t("u.s") + ", " + t("sum.processingNote", { fps: r.fps, model: r.modelId ?? "lite", decode: t("decode." + (r.source === "live" ? "live" : r.decode ?? "seek")) }) + ".</p>" +
+  "<p class=\"mini\">" + esc(t("sport." + r.sport + ".scope")) + " " + t("report.scopeTail", { pct: Math.round(r.threshold * 100) }) + "</p>" +
+  "<div class=\"report-actions\"><button class=\"small-button\" id=\"export-json\">JSON</button><button class=\"small-button\" id=\"export-csv\">CSV</button></div>" +
+  (otherRows(r) ? "<h4>" + t("report.other") + "</h4><div class=\"metrics-table\">" + otherRows(r) + "</div>" : "") +
+  "<div class=\"section-heading\"><h4>" + t("report.chart") + "</h4><select id=\"chart-metric\" aria-label=\"" + t("report.chart") + "\">" + r.metrics.map(m => "<option value=\"" + m.id + "\"" + (m.id === r.driver ? " selected" : "") + ">" + esc(t("m." + m.id)) + "</option>").join("") + "</select></div><p class=\"mini muted\" id=\"chart-description\"></p><div class=\"chart-wrap\" id=\"chart\"></div><p class=\"mini muted\">" + t("report.chartNote") + "</p>" +
+  "<h4>" + t("report.metrics") + "</h4><p class=\"mini muted\">" + t("report.metricsNote") + "</p><div class=\"metrics-table\"><div class=\"metric-row table-head\"><span>" + t("col.metric") + "</span><span>" + t("col.value") + "</span><span>" + t("col.coverage") + "</span></div>" + metricRows + "</div>" +
   exercisePanel(r) +
-  "<details class=\"panel details\"><summary>" + t("report.method") + "</summary><p>" + t("method.p1") + "</p><p>" + t("method.p2") + "</p><p>" + t("method.p3") + "</p><p>" + t("method.p4") + "</p></details>";
+  "<details class=\"details\"><summary>" + t("report.method") + "</summary><p>" + t("method.p1") + "</p><p>" + t("method.p2") + "</p><p>" + t("method.p3") + "</p><p>" + t("method.p4") + "</p></details></details>";
  let playheadEl: HTMLElement | null = null, chartDuration = r.duration || times[times.length - 1] || 1;
  const graph = () => {
   const id = (el.querySelector("#chart-metric") as HTMLSelectElement).value, m = r.metrics.find(x => x.id === id)!;

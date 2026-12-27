@@ -3,6 +3,7 @@
 // The video picture is blurred by default (people in the frame); the skeleton stays sharp.
 import type { Finding, Report, Sample, Scalar } from "../types.ts";
 import { t } from "../i18n/index.ts";
+import { keyScalars } from "../core/keys.ts";
 import { profiles } from "../profiles.ts";
 import { toSummary } from "../handoff/summary.ts";
 import { reportCount } from "../handoff/coach.ts";
@@ -27,7 +28,7 @@ export function cardSample(r: Report): Sample | null {
 
 /** Up to `max` technique figures in the report's priority order; counts are left to the subtitle. */
 export function cardFigures(r: Report, max = 4): Scalar[] {
-  return r.scalars.filter(s => s.value !== null && Number.isFinite(s.value) && s.unit !== "count").slice(0, max);
+  return keyScalars(r).filter(s => s.value !== null && Number.isFinite(s.value) && s.unit !== "count").slice(0, max);
 }
 
 /**

@@ -155,3 +155,5 @@ body[data-view=analysis] .toast,body[data-view=live] .toast{top:68px;bottom:auto
 .who-picture{position:relative;aspect-ratio:var(--w)/var(--h);width:min(100cqw,calc(100cqh*var(--w)/var(--h)));background:#000}.who-picture canvas{display:block;width:100%;height:100%;border-radius:8px}
 .who .pick-person{background:#ffffff14}
 .who-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px}.who-actions .ctl{flex:1;min-height:44px}
+.specialist>summary{font-size:14px;padding:2px 0}.specialist h4{margin:24px 0 8px;font-size:14px}.metric-row .time-link{margin-left:10px}
+.report-grid{margin-top:22px}.no-faults{font-size:15px;margin:14px 0 4px}

@@ -15,7 +15,9 @@ import { armTrack, combinations, isClear, leadSide, punchEvents, punchKind, type
 // Port of qwen36 boxing_metrics / boxing_findings thresholds (coach heuristics, not a rulebook).
 /** Wrist from the nose, without the close look; with it the knuckles are measured (guard/verdict.ts). */
 const WRIST_DROP = -.30, WRIST_OK = -.25;
-const STRAIGHT_LEG = 168, STRONG_ROT = 60, FAST_PUNCH = 400, FULL_EXT = 150, STANCE_NARROW = .8, STANCE_WIDE = 2;
+/** Elbow, degrees: from here the arm counts as straight. */
+export const FULL_EXT = 150;
+const STRAIGHT_LEG = 168, STRONG_ROT = 60, FAST_PUNCH = 400, STANCE_NARROW = .8, STANCE_WIDE = 2;
 // Conclusions need this many clearly seen strikes; a percentage for progress needs more.
 const MIN_CLEAR = 3, MIN_FOR_SHARE = 5, MAX_MOMENTS = 3;
 // Hands between the punches: looked at five times a second; at least 2.4 s of a hand, low in a third of them.
@@ -184,21 +186,23 @@ export function analyzeBoxing(c: SportContext): SportResult {
  const away = dodges(buildBody(c.samples, Math.min(.5, b.threshold)), strikes.filter(s => s.limb === "arm").map(s => s.time), strikes.filter(s => s.limb === "leg").map(s => s.time), Math.sign(side) || 1, front);
  if (away.length >= 2) findings.push({ code: "head_moves", tone: "good", kind: "strength", count: away.length, total: away.length, times: away.slice(0, MAX_MOMENTS).map(d => d.time), time: away[0].time, params: { answer: away.filter(d => d.counter).length >= 2 ? 1 : 0 } });
  else if (!away.length && headMove !== null && c.exercise === "defense" && headMove < .1) findings.push({ code: "head_static", tone: "attention", kind: "info" });
- if (clear.length >= MIN_CLEAR) findings.push({ code: "strikes", tone: "info", kind: "info" });
+ if (clear.length >= MIN_CLEAR) findings.push({ code: "strikes", tone: "info", kind: "quality" });
  else if (strikes.length) findings.push({ code: "few_clear", tone: "info", kind: "info" });
  else findings.push({ code: "no_strikes", tone: "info", kind: "info" });
  if (fps && fps < MIN_VELOCITY_FPS && arm.length) findings.push({ code: "speed_needs_30fps", tone: "info", kind: "quality" });
  const med = (list: Strike[], pick: (s: Strike) => number | null) => { const v = list.map(pick).filter((x): x is number => x !== null); return v.length ? median(v) : null; };
  const best = (list: Strike[], pick: (s: Strike) => number | null) => { const v = list.map(pick).filter((x): x is number => x !== null); return v.length ? Math.max(...v) : null; };
- const straights = arm.filter(s => s.extension !== null);
+ const straights = arm.filter(s => s.extension !== null), fastest = straights.filter(s => s.velocity !== null).sort((x, y) => y.velocity! - x.velocity!)[0];
  const scalars: Scalar[] = [
   // Share of clearly seen strikes with the other hand below the chin: comparable between videos, unlike a count.
   scalar("guardDrops", guarded.length >= MIN_FOR_SHARE ? 100 * guarded.filter(s => s.guard! < GUARD_DROP).length / guarded.length : null, "pct", 0, guarded.length >= MIN_FOR_SHARE ? {} : { reason: clear.length >= MIN_FOR_SHARE ? "hidden" : "few" }),
   scalar("elbowOpen", elbows.length >= MIN_FOR_SHARE ? 100 * elbows.filter(s => s.elbow! <= ELBOW_OPEN).length / elbows.length : null, "pct", 0, elbows.length >= MIN_FOR_SHARE ? {} : { reason: clear.length >= MIN_FOR_SHARE ? "hidden" : "few" }),
   scalar("handsLow", lowest ? 100 * lowest.share : null, "pct", 0, lowest ? {} : { reason: "hidden" }),
-  scalar("extension", straights.length >= MIN_CLEAR ? med(straights, s => s.extension) : null, "deg", 0, straights.length >= MIN_CLEAR ? {} : { reason: "straights" }),
-  scalar("punchSpeed", best(straights, s => s.velocity), "dps", 0, fps && fps < MIN_VELOCITY_FPS ? { reason: "fps" } : straights.length ? {} : { reason: "straights" }),
-  scalar("rotationBest", best(clear, s => s.rotation), "deg", 0), scalar("stanceWidth", stance, "ratio", 2, stance === null ? { reason: "feet" } : {}), scalar("headMovement", headMove, "torso", 2)
+  // A straight arm stays straight in any projection, so "not to the end" is certain and "to the end" is likely.
+  scalar("fullStraights", straights.length >= MIN_CLEAR ? 100 * straights.filter(s => s.extension! >= FULL_EXT).length / straights.length : null, "pct", 0, straights.length >= MIN_CLEAR ? {} : { reason: "straights" }),
+  scalar("punchSpeed", fastest?.velocity ?? null, "dps", 0, fps && fps < MIN_VELOCITY_FPS ? { reason: "fps" } : fastest ? { time: fastest.time } : { reason: "straights" }),
+  scalar("extension", med(straights, s => s.extension), "deg", 0),
+  scalar("rotationBest", best(clear, s => s.rotation), "deg", 0), scalar("stanceWidth", stance, "ratio", 2, stance === null ? { reason: "feet" } : {})
  ];
  const cycles: Cycle[] = strikes.map(s => ({ start: Math.max(0, s.time - .25), peak: s.time, end: s.time + .1, side: s.side }));
  return { scalars, findings: rank(findings), cycles, driver: null, strikes, dodges: away };

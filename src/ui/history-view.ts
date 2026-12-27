@@ -1,3 +1,4 @@
+import { KEY_FIGURES, verdict } from "../core/keys.ts";
 import type { Report, ReportSummary, Sport } from "../types.ts";
 import { getLang, t } from "../i18n/index.ts";
 import { deleteReport, listSummaries, loadReport, saveReport } from "../storage.ts";
@@ -25,7 +26,8 @@ export async function renderHistory(el: HTMLElement, sport: Sport, hooks: Histor
  el.innerHTML = "<p class=\"muted\">" + t("history.loading") + "</p>";
  let list: ReportSummary[];
  try { list = await listSummaries(sport); } catch { el.innerHTML = "<div class=\"notice\">" + t("history.unavailable") + "</div>"; return; }
- const keys = [...new Set(list.flatMap(s => Object.entries(s.key).filter(([, v]) => v !== null).map(([k]) => k)))].sort((a, b) => (a[0] === "s" ? 0 : 1) - (b[0] === "s" ? 0 : 1) || keyLabel(a).localeCompare(keyLabel(b)));
+ // The figures worth comparing, in the order of the report; counts of joints' angles are for the export.
+ const keys = Object.keys(KEY_FIGURES[sport]).map(id => "s." + id).filter(k => list.some(s => s.key[k] !== null && s.key[k] !== undefined));
  const selected = new Set<string>();
  const date = (iso: string) => new Date(iso).toLocaleString(getLang());
  el.innerHTML = "<div class=\"history-tools\"><button class=\"small-button\" id=\"import-json\">" + icon("import", 16) + " " + t("history.import") + "</button><input type=\"file\" id=\"import-input\" accept=\"application/json,.json\" hidden><button class=\"small-button\" id=\"compare\" disabled>" + icon("compare", 16) + " " + t("history.compare") + "</button></div>" +
@@ -47,8 +49,8 @@ export async function renderHistory(el: HTMLElement, sport: Sport, hooks: Histor
  (el.querySelector("#compare") as HTMLButtonElement).onclick = () => {
   const [a, b] = [...selected].map(id => list.find(s => s.id === id)!).sort((x, y) => x.createdAt.localeCompare(y.createdAt));
   const shared = keys.filter(k => a.key[k] !== null && a.key[k] !== undefined && b.key[k] !== null && b.key[k] !== undefined);
-  hooks.dialog("<div class=\"eyebrow\">" + t("history.compareEyebrow") + "</div><h2>" + t("history.compareTitle") + "</h2><div class=\"scroll\"><table><thead><tr><th></th><th>" + esc(date(a.createdAt)) + "</th><th>" + esc(date(b.createdAt)) + "</th><th>Δ</th></tr></thead><tbody>" +
-   shared.map(k => { const x = a.key[k]!, y = b.key[k]!, d = y - x; return "<tr><td>" + esc(keyLabel(k)) + "</td><td>" + num(x, 2) + "</td><td>" + num(y, 2) + "</td><td class=\"" + (d > 0 ? "up" : d < 0 ? "down" : "") + "\">" + (d > 0 ? "+" : "") + num(d, 2) + "</td></tr>"; }).join("") + "</tbody></table></div><p class=\"mini muted\">" + t("history.compareNote") + "</p>");
+  hooks.dialog("<div class=\"eyebrow\">" + t("history.compareEyebrow") + "</div><h2>" + t("history.compareTitle") + "</h2><div class=\"scroll\"><table><thead><tr><th></th><th>" + esc(date(a.createdAt)) + "</th><th>" + esc(date(b.createdAt)) + "</th><th></th></tr></thead><tbody>" +
+   shared.map(k => { const x = a.key[k]!, y = b.key[k]!, v = verdict(KEY_FIGURES[sport][k.slice(2)], x, y), n = (q: number) => num(q, Math.abs(q) >= 10 || Number.isInteger(q) ? 0 : 1); return "<tr><td>" + esc(keyLabel(k)) + "</td><td>" + n(x) + "</td><td>" + n(y) + "</td><td class=\"" + (v === "better" ? "up" : v === "worse" ? "down" : "") + "\">" + (v ? t("hist." + v) : "≈") + "</td></tr>"; }).join("") + "</tbody></table></div><p class=\"mini muted\">" + t("history.compareNote") + "</p>");
  };
  const input = el.querySelector("#import-input") as HTMLInputElement;
  (el.querySelector("#import-json") as HTMLButtonElement).onclick = () => input.click();

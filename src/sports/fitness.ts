@@ -125,6 +125,8 @@ function recognise(ctx: EvalCtx, selected: string, candidates: string[] | undefi
  }
  return { selected, detected: null, candidates: [], status: "unverified", checks: best?.checks ?? [] };
 }
+/** Hip joint against the knee, torso lengths: a little above still is a thigh parallel to the floor. */
+const PARALLEL = -.08;
 export function analyzeFitness(c: SportContext): SportResult {
  const b = c.body, times = b.times, ex = c.profile.exercises.find(e => e.id === c.exercise) ?? c.profile.exercises[0];
  const { values: s, sag, trunk } = fitnessScalars(b, c.metrics);
@@ -193,14 +195,18 @@ export function analyzeFitness(c: SportContext): SportResult {
   findings.push({ code: "cycles", tone: "info", kind: "info", time: cycles[0].peak, params: { count: cycles.length, metric: chosen.metric.id, median: Math.round(median(cycles.map(x => x.end - x.start)) * 100) / 100 } });
   if (cycles.length >= 3) { const d = cycles.map(x => x.end - x.start); if (percentile(d, .9) / Math.max(.1, percentile(d, .1)) > 1.5) findings.push({ code: "tempo_varies", tone: "attention", kind: "info", time: cycles[cycles.length - 1].peak }); }
  } else if (ex.driver || auto) findings.push({ code: "no_cycles", tone: "info", kind: "info" });
+ if (!cycles.length && (s.hold ?? 0) < 2 && !findings.some(f => f?.code === "no_cycles" || f?.code === "hold")) findings.push({ code: "no_cycles", tone: "info", kind: "info" });
  if ((s.hold ?? 0) >= 2 && !reps.length) findings.push({ code: "hold", tone: "info", kind: "info", time: s.holdStart ?? undefined, params: { seconds: Math.round(s.hold! * 10) / 10 } });
  if (exercise && SIDE_VIEW.has(exercise) && c.view.kind === "front") findings.push({ code: "view_side_needed", tone: "attention", kind: "quality", params: { exercise } });
  if (c.view.kind === "side" && reps.length && !(exercise && ASYMMETRIC.has(exercise))) findings.push({ code: "view_front_for_symmetry", tone: "info", kind: "quality" });
  const sets = c.segments.filter(sg => sg.kind === "active").map(sg => ({ ...sg, reps: cycles.filter(cy => cy.start >= sg.start - .2 && cy.end <= sg.end + .2).length }));
- if (sets.length >= 2) findings.push({ code: "sets", tone: "info", kind: "info", time: sets[0].start, params: { count: sets.length, reps: sets.map(x => x.reps).join(" / ") } });
+ if (sets.filter(x => x.reps).length >= 2) findings.push({ code: "sets", tone: "info", kind: "info", time: sets[0].start, params: { count: sets.length, reps: sets.map(x => x.reps).join(" / ") } });
  const med = (pick: (r: Rep) => number | null) => { const v = reps.map(pick).filter((x): x is number => x !== null); return v.length ? median(v) : null; };
+ // Squats only: the hip joint at the height of the knee or lower at the bottom. Heights are true from any side with a level camera.
+ const depth = metricById(c.metrics, "hipDepth"), bottoms = (ex.id === "squat" || exercise === "squat") && depth ? cycles.map(cy => depth.series.reduce<number | null>((m, v, i) => v !== null && b.times[i] >= cy.start && b.times[i] <= cy.end ? Math.max(m ?? -9, v) : m, null)).filter((v): v is number => v !== null) : [];
+ const deep = bottoms.length >= 3 ? 100 * bottoms.filter(v => v >= PARALLEL).length / bottoms.length : null;
  const scalars: Scalar[] = [
-  scalar("reps", cycles.length, "count", 0, chosen ? {} : { value: null, reason: "no_driver" }),
+  scalar("reps", cycles.length, "count", 0, chosen ? {} : { value: null, reason: "no_driver" }), scalar("deepReps", deep, "pct", 0),
   scalar("cycleTime", med(r => r.duration), "s", 2), scalar("towardTime", med(r => r.toward), "s", 2), scalar("pauseTime", med(r => r.pause), "s", 2), scalar("awayTime", med(r => r.away), "s", 2),
   scalar("hold", (s.hold ?? 0) >= 1 ? s.hold : null, "s", 1), scalar("trunkLean", s.trunkLean, "deg", 0), scalar("trunkRange", s.trunkRange, "deg", 0),
   scalar("hipDepth", s.hipDepth, "torso", 2), scalar("hipSag", s.hipSag, "torso", 2),
