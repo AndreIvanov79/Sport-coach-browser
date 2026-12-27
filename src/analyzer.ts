@@ -29,6 +29,8 @@ export function waitFor(target: EventTarget, type: string, signal: AbortSignal, 
 }
 type FrameCb = (now: number, meta: { mediaTime: number }) => void;
 type RvfcVideo = HTMLVideoElement & { requestVideoFrameCallback(cb: FrameCb): number; cancelVideoFrameCallback(h: number): void };
+/** Frame times are rounded: a frame this much before the wanted moment is the one. */
+const EARLY = .003;
 /** Media time of the picture the video shows right now: a late callback may find the next frame there already. */
 function stamp(video: HTMLVideoElement, known: number): number {
  if (typeof VideoFrame === "undefined") return known;
@@ -39,7 +41,7 @@ function playUntil(video: RvfcVideo, target: number, draw: () => void, signal: A
  return new Promise((resolve, reject) => {
   let handle = 0, done = false;
   const finish = (fn: () => void) => { if (done) return; done = true; clearTimeout(timer); video.removeEventListener("ended", onEnd); video.removeEventListener("error", onError); signal.removeEventListener("abort", onAbort); try { video.cancelVideoFrameCallback(handle); } catch { /* noop */ } video.pause(); fn(); };
-  const cb: FrameCb = (_now, meta) => { if (done) return; if (meta.mediaTime >= target - 1e-3) { video.pause(); draw(); const at = stamp(video, meta.mediaTime); finish(() => resolve(at)); } else handle = video.requestVideoFrameCallback(cb); };
+  const cb: FrameCb = (_now, meta) => { if (done) return; if (meta.mediaTime >= target - EARLY) { video.pause(); draw(); const at = stamp(video, meta.mediaTime); finish(() => resolve(at)); } else handle = video.requestVideoFrameCallback(cb); };
   const onEnd = () => finish(() => resolve(null)), onAbort = () => finish(() => reject(abortError())), onError = () => finish(() => reject(mediaError(video)));
   const timer = setTimeout(() => finish(() => reject(new EngineError("rvfc-timeout"))), timeout);
   video.addEventListener("ended", onEnd); video.addEventListener("error", onError); signal.addEventListener("abort", onAbort);
@@ -140,14 +142,16 @@ export async function analyzeVideo(file: File, options: { fps: number; signal: A
   let step: number | null = null, wrong = 0;
   if (mode === "playback" && !document.hidden) { step = await frameStep(video, options.signal); await seekTo(video, 0, () => undefined, options.signal); }
   const exact = async (target: number, got: number | null): Promise<number | null> => {
-   if (step === null || wrong > 6 || document.hidden || (got !== null && got - target < step - .003)) return got;
-   let time = 0; const wanted = got === null ? target : got - step * Math.floor((got - target + .003) / step), last = samples.length ? samples[samples.length - 1].time : -1;
-   if (got !== null && wanted < last + .003) return got;
-   // Now and then the old picture is still there after the jump: ask again.
-   for (let n = 0; n < 4; n++) { time = await frameAt(video, wanted + step * (.3 + n * .05), options.signal); if (got === null || time < got - .003) break; await delay(30, options.signal); }
-   if (time >= target - .003 && (got === null || time < got - .003)) { draw(); return time; }
+   if (step === null || wrong > .25 * duration * options.fps || document.hidden || (got !== null && got - target < step - EARLY)) return got;
+   // Phones film with an uneven step, so the first frame from `target` on is looked for instead of counted.
+   const until = got ?? Math.min(duration, target + 3 * step);
+   for (let at = target + step * .3; at < until - .002; at += step * .6) {
+    let time = 0;
+    // Now and then the old picture is still there after the jump: ask again.
+    for (let n = 0; n < 4; n++) { time = await frameAt(video, at + n * 1e-3, options.signal); if (time <= at + .005) break; await delay(30, options.signal); }
+    if (time >= target - EARLY && time <= at + .005) { draw(); return time; }
+   }
    if (got === null) return null;
-   // The frames of this video come unevenly: nothing was skipped.
    wrong++; await frameAt(video, got + step * .3, options.signal); draw(); return got;
   };
   const count = Math.ceil(duration * options.fps);
@@ -155,7 +159,7 @@ export async function analyzeVideo(file: File, options: { fps: number; signal: A
    if (options.signal.aborted) throw abortError();
    const target = Math.min(index / options.fps, Math.max(0, duration - .01));
    // A video with fewer frames than asked for: the last one already covers this moment.
-   if (samples.length && target <= samples[samples.length - 1].time + 1e-3) continue;
+   if (samples.length && target <= samples[samples.length - 1].time + EARLY) continue;
    let time: number | null;
    try {
     if (index === 0 && video.currentTime < 1e-3) { draw(); time = 0; }
