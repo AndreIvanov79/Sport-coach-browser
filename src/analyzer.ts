@@ -29,12 +29,17 @@ export function waitFor(target: EventTarget, type: string, signal: AbortSignal, 
 }
 type FrameCb = (now: number, meta: { mediaTime: number }) => void;
 type RvfcVideo = HTMLVideoElement & { requestVideoFrameCallback(cb: FrameCb): number; cancelVideoFrameCallback(h: number): void };
+/** Media time of the picture the video shows right now: a late callback may find the next frame there already. */
+function stamp(video: HTMLVideoElement, known: number): number {
+ if (typeof VideoFrame === "undefined") return known;
+ try { const f = new VideoFrame(video), at = f.timestamp / 1e6; f.close(); return Math.abs(at - known) < 1 ? at : known; } catch { return known; }
+}
 /** Play until a frame at or after `target` is presented, pause and draw it synchronously (exact frame, real media time). */
 function playUntil(video: RvfcVideo, target: number, draw: () => void, signal: AbortSignal, timeout = 4000): Promise<number | null> {
  return new Promise((resolve, reject) => {
   let handle = 0, done = false;
   const finish = (fn: () => void) => { if (done) return; done = true; clearTimeout(timer); video.removeEventListener("ended", onEnd); video.removeEventListener("error", onError); signal.removeEventListener("abort", onAbort); try { video.cancelVideoFrameCallback(handle); } catch { /* noop */ } video.pause(); fn(); };
-  const cb: FrameCb = (_now, meta) => { if (done) return; if (meta.mediaTime >= target - 1e-3) { video.pause(); draw(); finish(() => resolve(meta.mediaTime)); } else handle = video.requestVideoFrameCallback(cb); };
+  const cb: FrameCb = (_now, meta) => { if (done) return; if (meta.mediaTime >= target - 1e-3) { video.pause(); draw(); const at = stamp(video, meta.mediaTime); finish(() => resolve(at)); } else handle = video.requestVideoFrameCallback(cb); };
   const onEnd = () => finish(() => resolve(null)), onAbort = () => finish(() => reject(abortError())), onError = () => finish(() => reject(mediaError(video)));
   const timer = setTimeout(() => finish(() => reject(new EngineError("rvfc-timeout"))), timeout);
   video.addEventListener("ended", onEnd); video.addEventListener("error", onError); signal.addEventListener("abort", onAbort);
@@ -47,6 +52,21 @@ async function seekTo(video: HTMLVideoElement, target: number, draw: () => void,
  if (video.error) throw mediaError(video);
  if (Math.abs(video.currentTime - target) > 1e-4) { const sought = waitFor(video, "seeked", signal); video.currentTime = target; await sought; }
  draw(); return target;
+}
+/** The frame shown at the given moment, with its own media time. */
+async function frameAt(video: RvfcVideo, at: number, signal: AbortSignal): Promise<number> {
+ let handle = 0;
+ const shown = new Promise<number>(resolve => { handle = video.requestVideoFrameCallback((_now, meta) => resolve(meta.mediaTime)); });
+ await seekTo(video, at, () => undefined, signal);
+ const time = await Promise.race([shown, delay(700, signal).then(() => null)]); if (time === null) video.cancelVideoFrameCallback(handle);
+ return stamp(video, time ?? at);
+}
+/** Seconds between the frames of the video: a short run from the start. A frame lost on the way gives a longer gap, so the short ones count. */
+async function frameStep(video: RvfcVideo, signal: AbortSignal): Promise<number | null> {
+ const times: number[] = [];
+ for (let at = 0; times.length < 12;) { const time = await playUntil(video, at, () => undefined, signal).catch(error => { if (signal.aborted || video.error) throw error; return null; }); if (time === null) break; times.push(time); at = time + .002; }
+ const gaps = times.slice(1).map((v, i) => v - times[i]).filter(v => v > .005).sort((a, b) => a - b);
+ return gaps.length >= 4 ? gaps[Math.floor(gaps.length / 4)] : null;
 }
 const PROBES = 8;
 /** Stills of the given moments with people that are already known (no detection). */
@@ -66,14 +86,13 @@ export async function analyzeVideo(file: File, options: { fps: number; signal: A
  document.body.appendChild(host);
  const makeVideo = () => { const v = document.createElement("video") as RvfcVideo; v.muted = true; v.playsInline = true; v.preload = "auto"; host.appendChild(v); return v; };
  const dropVideo = (v: HTMLVideoElement) => { v.pause(); v.removeAttribute("src"); v.load(); v.remove(); };
- let video = makeVideo(), rate = 1, recoveries = 0;
+ let video = makeVideo(), recoveries = 0;
  // Open (or reopen at `at` seconds) with a fresh element. A phone's hardware decoder can refuse a new stream while the
  // player, the camera or the GPU still hold one; a second try a moment later usually works, so decode errors are retried.
  const load = async (at: number) => {
   for (let attempt = 0; ; attempt++) {
    try {
     const loaded = waitFor(video, "loadeddata", options.signal); video.src = url; await loaded;
-    video.playbackRate = rate;
     if (at > 0) await seekTo(video, at, () => undefined, options.signal);
     return;
    } catch (error) {
@@ -103,7 +122,7 @@ export async function analyzeVideo(file: File, options: { fps: number; signal: A
   const ctx = canvas.getContext("2d", { alpha: false }); if (!ctx) throw new EngineError("canvas");
   const draw = () => ctx.drawImage(video, 0, 0, canvas.width, canvas.height), lookCanvas = document.createElement("canvas");
   let mode: "playback" | "seek" = "requestVideoFrameCallback" in HTMLVideoElement.prototype && options.decode !== "seek" ? "playback" : "seek";
-  rate = options.fps <= 10 ? 3 : options.fps <= 15 ? 2 : 1; video.playbackRate = rate;
+  // The video plays at normal speed: faster playback skips frames, a different set each time, and the same video then gives other figures.
   if (options.people) {
    const shots: Shot[] = [];
    for (let n = 0; n < PROBES; n++) {
@@ -116,15 +135,32 @@ export async function analyzeVideo(file: File, options: { fps: number; signal: A
    if (options.signal.aborted) throw abortError();
    await seekTo(video, 0, () => undefined, options.signal);
   }
+  // A busy phone skips frames while playing, others each time. One other frame is enough to follow the body differently, and
+  // then the same video gives other figures. So a skipped frame is gone back to.
+  let step: number | null = null, wrong = 0;
+  if (mode === "playback" && !document.hidden) { step = await frameStep(video, options.signal); await seekTo(video, 0, () => undefined, options.signal); }
+  const exact = async (target: number, got: number | null): Promise<number | null> => {
+   if (step === null || wrong > 6 || document.hidden || (got !== null && got - target < step - .003)) return got;
+   let time = 0; const wanted = got === null ? target : got - step * Math.floor((got - target + .003) / step), last = samples.length ? samples[samples.length - 1].time : -1;
+   if (got !== null && wanted < last + .003) return got;
+   // Now and then the old picture is still there after the jump: ask again.
+   for (let n = 0; n < 4; n++) { time = await frameAt(video, wanted + step * (.3 + n * .05), options.signal); if (got === null || time < got - .003) break; await delay(30, options.signal); }
+   if (time >= target - .003 && (got === null || time < got - .003)) { draw(); return time; }
+   if (got === null) return null;
+   // The frames of this video come unevenly: nothing was skipped.
+   wrong++; await frameAt(video, got + step * .3, options.signal); draw(); return got;
+  };
   const count = Math.ceil(duration * options.fps);
   for (let index = 0; index < count; index++) {
    if (options.signal.aborted) throw abortError();
    const target = Math.min(index / options.fps, Math.max(0, duration - .01));
+   // A video with fewer frames than asked for: the last one already covers this moment.
+   if (samples.length && target <= samples[samples.length - 1].time + 1e-3) continue;
    let time: number | null;
    try {
     if (index === 0 && video.currentTime < 1e-3) { draw(); time = 0; }
     else if (mode === "playback" && !document.hidden) {
-     try { time = await playUntil(video, target, draw, options.signal); usedPlay = true; }
+     try { time = await exact(target, await playUntil(video, target, draw, options.signal)); usedPlay = true; }
      catch (error) {
       if (error instanceof DOMException && error.name === "AbortError") throw error;
       if (video.error) throw error;
