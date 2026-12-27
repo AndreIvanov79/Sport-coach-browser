@@ -69,7 +69,7 @@ function measureSquats(samples: Sample[]) {
 /** Only measured knee excursion and phase times leave the browser when the athlete taps the link. */
 export function androidResult(report: Report, context: AndroidWorkout): string | null {
  if (report.sport !== "fitness" || !(report.exercise === "squat" ||
-     report.exercise === "auto" && report.exerciseInfo?.detected === "squat")) return null;
+     report.exercise === "auto" && /^squat/.test(report.exerciseInfo?.detected ?? ""))) return null;
  const { rows, skipped } = measureSquats(report.samples);
  if (rows.length > 999 || skipped > 9999) return null;
  const params = new URLSearchParams({ v: "1", token: context.nonce, skipped: String(skipped), reps: rows.join(";") });

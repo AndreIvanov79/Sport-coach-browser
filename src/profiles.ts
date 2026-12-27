@@ -7,6 +7,7 @@ export const profiles: Record<Sport, Profile> = {
   exercises: [
    { id: "auto", driver: null },
    { id: "squat", driver: "knee", candidates: ["squat", "wall_sit", "leg_press"] },
+   { id: "squat_full", driver: "knee", candidates: ["squat"] },
    { id: "lunge", driver: "knee", candidates: ["lunge", "split_squat"] },
    { id: "hinge", driver: "hip", candidates: ["deadlift", "good_morning", "kettlebell_swing", "hyperextension"] },
    { id: "pull", driver: "elbow", candidates: ["bent_over_row", "cable_row", "lat_pulldown"] },

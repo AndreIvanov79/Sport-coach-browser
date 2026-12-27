@@ -251,3 +251,15 @@ test("squats to parallel: only for squats, by the hip against the knee", () => {
  const v = make("squat").scalars.find(s => s.id === "deepReps")?.value; assert.ok(v !== null && v !== undefined && v >= 0 && v <= 100);
  assert.equal(make("curl").scalars.find(s => s.id === "deepReps")?.value, null);
 });
+test("full-depth squat is an exercise of its own: the hips must go below the knees", () => {
+ // Side view: the shin upright, the thigh turned by `down` degrees below the horizontal at the bottom.
+ const fps = 15, clip = (down: number) => samples(fps * 14, fps, (_, t) => { const a = (90 + down) * (1 - Math.cos(2 * Math.PI * t / 2)) / 2 * Math.PI / 180, p = pose(), set = (i: number, x: number, y: number) => { p[i] = { ...p[i], x, y, visibility: 1, presence: 1 }; };
+  const kx = .45, ky = .7, hx = kx + .2 * Math.sin(a), hy = ky - .2 * Math.cos(a);
+  for (const d of [0, 1]) { set(27 + d, .47, .9); set(25 + d, kx, ky); set(23 + d, hx, hy); set(11 + d, hx - .08 * Math.sin(a), hy - .25); }
+  return p; });
+ const run = (exercise: string, down: number) => { const r = makeReport({ sport: "fitness", exercise, fileName: "s.mp4", fps, threshold: .65, elapsedMs: 1, duration: 14, samples: clip(down) }); return { r, codes: r.findings.map(f => f.code), v: (id: string) => r.scalars.find(s => s.id === id)?.value ?? null }; };
+ const low = run("squat_full", 30), par = run("squat_full", -5), plain = run("squat", -5);
+ assert.equal(low.v("fullReps"), 100); assert.equal(low.v("deepReps"), null); assert.ok(low.codes.includes("full_squat"));
+ assert.equal(par.v("fullReps"), 0); assert.ok(par.codes.includes("not_full_squat"));
+ assert.equal(plain.v("deepReps"), 100); assert.equal(plain.v("fullReps"), null); assert.ok(plain.codes.includes("squat_depth"));
+});

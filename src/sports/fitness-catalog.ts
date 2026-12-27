@@ -56,4 +56,4 @@ export const ASYMMETRIC = new Set(["lunge", "split_squat"]);
 export const ARM_ROM = new Set(["pushup", "bench_press", "chest_press", "overhead_press", "bent_over_row", "bicep_curl", "tricep_pushdown", "pullup", "lat_pulldown", "cable_row", "dip"]);
 export const PRONE = new Set(["pushup", "plank", "side_plank", "mountain_climber", "burpee"]);
 /** Exercises whose driver angle is meaningful only in a profile (sagittal) view. */
-export const SIDE_VIEW = new Set(["squat", "deadlift", "lunge", "split_squat", "good_morning", "pushup", "bicep_curl", "bent_over_row", "dip", "plank", "situp", "crunch", "glute_bridge", "hip_thrust", "kettlebell_swing", "leg_press", "leg_extension", "leg_curl", "wall_sit", "hyperextension", "superman", "bench_press", "cable_row", "tricep_pushdown"]);
+export const SIDE_VIEW = new Set(["squat", "squat_full", "deadlift", "lunge", "split_squat", "good_morning", "pushup", "bicep_curl", "bent_over_row", "dip", "plank", "situp", "crunch", "glute_bridge", "hip_thrust", "kettlebell_swing", "leg_press", "leg_extension", "leg_curl", "wall_sit", "hyperextension", "superman", "bench_press", "cable_row", "tricep_pushdown"]);

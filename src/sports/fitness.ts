@@ -134,10 +134,11 @@ function recognise(ctx: EvalCtx, selected: string, candidates: string[] | undefi
  return { selected, detected: null, candidates: [], status: "unverified", checks: best?.checks ?? [] };
 }
 /**
- * Hip against the knee at the bottom, torso lengths. The net puts the hip point above the real joint: in squats a coach calls
- * parallel it reads -0.13…-0.23 (one athlete from the side, ten repetitions).
+ * Hip against the knee at the bottom, torso lengths. The net puts the hip point above the real joint: in squats the coach
+ * confirmed as parallel it reads -0.13…-0.23 (one athlete from the side, ten repetitions). A full squat puts the joint clearly
+ * below the knee, about .17 lower than parallel; no clip with a full squat was available to check it.
  */
-const PARALLEL = -.25, SHALLOW = -.4;
+const PARALLEL = -.25, SHALLOW = -.4, FULL = 0;
 const JOINTS = ["leftKnee", "rightKnee", "leftHip", "rightHip", "leftElbow", "rightElbow", "leftShoulder", "rightShoulder"];
 /** The set alone, without walking to the bar and back: everything about the exercise is measured inside it. */
 function theSet(c: SportContext) {
@@ -224,13 +225,17 @@ export function analyzeFitness(whole: SportContext): SportResult {
    consistentStrength("full_elbow_rom", reps.filter(r => r.elbowMin !== null && r.elbowMax !== null && r.elbowMin < 70 && r.elbowMax > 150).map(r => ({ time: r.peak, value: r.elbowMax! })), total));
  }
  // Squats only: the hip joint at the height of the knee or lower at the bottom. Heights are true from any side with a level camera.
- const sides = [[L.lHip, L.lKnee], [L.rHip, L.rKnee]].map(([h, k]) => pairOf(b, p => { const H = p(h), K = p(k); return H && K && b.torso ? (H.y - K.y) / b.torso : null; }).full).sort((x, y) => coverage(y) - coverage(x)), depth = sides[0], bottoms: Hit[] = ex.id === "squat" || exercise === "squat" ? cycles.flatMap(cy => { const value = depth.reduce<number | null>((m, v, i) => v !== null && b.times[i] >= cy.start && b.times[i] <= cy.end ? Math.max(m ?? -9, v) : m, null); return value === null ? [] : [{ time: cy.peak, value }]; }) : [];
- const deep = bottoms.length >= 3 ? 100 * bottoms.filter(h => h.value >= PARALLEL).length / bottoms.length : null;
+ const sides = [[L.lHip, L.lKnee], [L.rHip, L.rKnee]].map(([h, k]) => pairOf(b, p => { const H = p(h), K = p(k); return H && K && b.torso ? (H.y - K.y) / b.torso : null; }).full).sort((x, y) => coverage(y) - coverage(x)), depth = sides[0], squats = ex.id === "squat" || ex.id === "squat_full" || exercise === "squat", bottoms: Hit[] = squats ? cycles.flatMap(cy => { const value = depth.reduce<number | null>((m, v, i) => v !== null && b.times[i] >= cy.start && b.times[i] <= cy.end ? Math.max(m ?? -9, v) : m, null); return value === null ? [] : [{ time: cy.peak, value }]; }) : [];
+ const share = (from: number) => bottoms.length >= 3 ? 100 * bottoms.filter(h => h.value >= from).length / bottoms.length : null;
+ // The full squat is an exercise of its own: chosen by hand, or every repetition goes that deep.
+ const fullSquat = ex.id === "squat_full" || ex.id === "auto" && share(FULL) === 100, deep = fullSquat ? null : share(PARALLEL), full = fullSquat ? share(FULL) : null;
+ if (fullSquat && info.detected === "squat") info.detected = "squat_full";
  if (deep !== null) findings.push(systematicFault("shallow_squat", 2, bottoms.filter(h => h.value < SHALLOW), bottoms.length) ?? consistentStrength("squat_depth", bottoms.filter(h => h.value >= PARALLEL), bottoms.length));
+ if (full !== null) findings.push(systematicFault("not_full_squat", 2, bottoms.filter(h => h.value < FULL), bottoms.length) ?? consistentStrength("full_squat", bottoms.filter(h => h.value >= FULL), bottoms.length));
  // Exercise identification (deterministic predicates; never a guess when ambiguous).
- if (info.status === "agree" && exercise) findings.push({ code: "exercise_confirmed", tone: "good", kind: "info", params: { exercise } });
- else if (info.status === "conflict") findings.push({ code: "exercise_conflict", tone: "attention", kind: "info", params: { selected: ex.id, detected: exercise ?? "", candidates: info.candidates.join(", ") } });
- else if (exercise) findings.push({ code: "exercise_detected", tone: "info", kind: "info", params: { exercise } });
+ if (info.status === "agree" && info.detected) findings.push({ code: "exercise_confirmed", tone: "good", kind: "info", params: { exercise: info.detected } });
+ else if (info.status === "conflict") findings.push({ code: "exercise_conflict", tone: "attention", kind: "info", params: { selected: ex.id, detected: info.detected ?? "", candidates: info.candidates.join(", ") } });
+ else if (info.detected) findings.push({ code: "exercise_detected", tone: "info", kind: "info", params: { exercise: info.detected } });
  else if (info.candidates.length > 1) findings.push({ code: "exercise_ambiguous", tone: "info", kind: "info", params: { candidates: info.candidates.join(", ") } });
  if (chosen && cycles.length) {
   findings.push({ code: "cycles", tone: "info", kind: "quality", time: cycles[0].peak, params: { count: cycles.length, metric: chosen.metric.id, median: Math.round(median(cycles.map(x => x.end - x.start)) * 100) / 100 } });
@@ -244,7 +249,7 @@ export function analyzeFitness(whole: SportContext): SportResult {
  if (sets.filter(x => x.reps).length >= 2) findings.push({ code: "sets", tone: "info", kind: "info", time: sets[0].start, params: { count: sets.length, reps: sets.map(x => x.reps).join(" / ") } });
  const med = (pick: (r: Rep) => number | null) => { const v = reps.map(pick).filter((x): x is number => x !== null); return v.length ? median(v) : null; };
  const scalars: Scalar[] = [
-  scalar("reps", cycles.length, "count", 0, chosen ? {} : { value: null, reason: "no_driver" }), scalar("deepReps", deep, "pct", 0),
+  scalar("reps", cycles.length, "count", 0, chosen ? {} : { value: null, reason: "no_driver" }), scalar("deepReps", deep, "pct", 0), scalar("fullReps", full, "pct", 0),
   scalar("cycleTime", med(r => r.duration), "s", 2), scalar("towardTime", med(r => r.toward), "s", 2), scalar("pauseTime", med(r => r.pause), "s", 2), scalar("awayTime", med(r => r.away), "s", 2),
   scalar("hold", (s.hold ?? 0) >= 1 && !set ? s.hold : null, "s", 1), scalar("trunkLean", s.trunkLean, "deg", 0), scalar("trunkRange", s.trunkRange, "deg", 0),
   scalar("hipDepth", s.hipDepth, "torso", 2), scalar("hipSag", s.hipSag, "torso", 2),
