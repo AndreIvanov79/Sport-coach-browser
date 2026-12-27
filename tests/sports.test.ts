@@ -166,6 +166,9 @@ test("the close look names hooks in the report; a doubtful swing is neither a ho
  const times = makeReport(base).strikes!.filter(s => s.clear && s.side === "l").map(s => s.time); assert.ok(times.length >= 5);
  const hookLooks = [...times.slice(0, 4).map(time => ({ time, side: "l" as const, hook: true })), { time: times[4], side: "l" as const, hook: false }], r = makeReport({ ...base, hookLooks }), at = (x: number) => r.strikes!.filter(s => s.side === "l" && Math.abs(s.time - x) < .3);
  for (const x of times.slice(0, 4)) { assert.equal(at(x).length, 1); assert.equal(at(x)[0].kind, "hook"); assert.equal(at(x)[0].clear, true); assert.equal(at(x)[0].extension, null); }
+ // Only straight punches open the elbow: the hooks and the unnamed swing give nothing to these two figures.
+ assert.ok(r.strikes!.filter(q => q.limb === "arm" && q.kind !== "straight").every(q => q.extension === null && q.velocity === null)); assert.ok(r.strikes!.some(q => q.kind === "straight" && q.extension !== null));
+ assert.equal(makeReport({ ...base, hookLooks: times.map(time => ({ time, side: "l" as const, hook: true })) }).scalars.find(q => q.id === "extension")?.reason, "straights");
  assert.equal(at(times[4])[0].kind, undefined); assert.equal(at(times[4])[0].clear, false);
  const looks = clearArms(r.strikes!).map(q => ({ time: q.time, side: q.side, y: .6, elbow: null }));
  assert.equal(makeReport({ ...base, hookLooks, guardLooks: looks }).findings.find(f => f.code === "guard_drop")?.params?.on, "hook");
