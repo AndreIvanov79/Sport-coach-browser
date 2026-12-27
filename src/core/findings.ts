@@ -1,5 +1,5 @@
 import type { Body } from './body.ts';
-import type { Finding, Metric, Profile, Sample, Scalar, Segment, View, Cycle, ExerciseInfo, GuardLook, HandLook, HookLook, Rep, Strike, RgEvent, RgScore } from '../types.ts';
+import type { Finding, Metric, Profile, Sample, Scalar, Segment, View, Cycle, ExerciseInfo, Dodge, GuardLook, HandLook, HookLook, Rep, Strike, RgEvent, RgScore } from '../types.ts';
 // qwen36 *_findings.py selection rules: a fault is reported only when it is systematic
 // (>= MIN_COUNT occurrences AND >= MIN_SHARE of the assessable ones); ranked by severity,
 // then share; at most 3 faults and 3 strengths; the focus is the top fault.
@@ -7,7 +7,7 @@ export const MIN_COUNT = 2, MIN_SHARE = .3, STRENGTH_SHARE = .7;
 export type SportContext = { body: Body; metrics: Metric[]; exercise: string; profile: Profile; view: View; segments: Segment[]; duration: number; samples: Sample[]; guardLooks?: GuardLook[]; hookLooks?: HookLook[]; handLooks?: HandLook[] };
 export type SportResult = {
  scalars: Scalar[]; findings: Finding[]; cycles: Cycle[]; driver: string | null; exerciseInfo?: ExerciseInfo;
- reps?: Rep[]; strikes?: Strike[]; rg?: { events: RgEvent[]; score: RgScore }; segments?: Segment[];
+ reps?: Rep[]; strikes?: Strike[]; dodges?: Dodge[]; rg?: { events: RgEvent[]; score: RgScore }; segments?: Segment[];
 };
 export type Hit = { time: number; value: number };
 export function systematicFault(code: string, severity: number, hits: Hit[], total: number, params: Record<string, number | string> = {}, minCount = MIN_COUNT): Finding | null {

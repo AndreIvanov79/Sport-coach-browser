@@ -9,6 +9,8 @@ import { metricById, pairOf, span, windowValues } from "./common.ts";
 import { fitnessScalars } from "./fitness.ts";
 import { ELBOW_CLOSED, ELBOW_OPEN, elbowFrom, GUARD_DOWN, GUARD_UP, guardFrom, HAND_LOW } from "../guard/verdict.ts";
 import type { HookLook } from "../types.ts";
+import { buildBody } from "../core/body.ts";
+import { dodges } from "./defense.ts";
 import { armTrack, combinations, isClear, leadSide, punchEvents, punchKind, type PunchEv } from "./punches.ts";
 // Port of qwen36 boxing_metrics / boxing_findings thresholds (coach heuristics, not a rulebook).
 /** Wrist from the nose, without the close look; with it the knuckles are measured (guard/verdict.ts). */
@@ -174,8 +176,11 @@ export function analyzeBoxing(c: SportContext): SportResult {
  if (stance !== null && stance < STANCE_NARROW) findings.push({ code: "stance_too_narrow", tone: "attention", kind: "fault", severity: 1, count: 1, total: 1, params: { ratio: Math.round(stance * 100) / 100 } });
  const head = metricById(c.metrics, "headOffset"), headVals = (head?.series ?? []).filter((v): v is number => v !== null).map(Math.abs);
  const headMove = head && head.value !== null && headVals.length ? percentile(headVals, .98) : null;
- if (headMove !== null && c.exercise === "defense" && headMove < .1) findings.push({ code: "head_static", tone: "attention", kind: "info" });
- else if (headMove !== null && headMove >= .25) findings.push({ code: "head_moves", tone: "info", kind: "info", params: { value: Math.round(headMove * 100) / 100 } });
+ // The head leaves the line: found by the whole move, so points seen less surely are enough.
+ const side = c.samples.reduce((sum, s) => sum + (s.landmarks.length > 8 ? Math.sign(s.landmarks[L.nose].x - (s.landmarks[L.lEar].x + s.landmarks[L.rEar].x) / 2) : 0), 0);
+ const away = dodges(buildBody(c.samples, Math.min(.5, b.threshold)), strikes.filter(s => s.limb === "arm").map(s => s.time), strikes.filter(s => s.limb === "leg").map(s => s.time), Math.sign(side) || 1, front);
+ if (away.length >= 2) findings.push({ code: "head_moves", tone: "good", kind: "strength", count: away.length, total: away.length, times: away.slice(0, MAX_MOMENTS).map(d => d.time), time: away[0].time, params: { answer: away.filter(d => d.counter).length >= 2 ? 1 : 0 } });
+ else if (!away.length && headMove !== null && c.exercise === "defense" && headMove < .1) findings.push({ code: "head_static", tone: "attention", kind: "info" });
  if (clear.length >= MIN_CLEAR) findings.push({ code: "strikes", tone: "info", kind: "info" });
  else if (strikes.length) findings.push({ code: "few_clear", tone: "info", kind: "info" });
  else findings.push({ code: "no_strikes", tone: "info", kind: "info" });
@@ -191,5 +196,5 @@ export function analyzeBoxing(c: SportContext): SportResult {
   scalar("rotationBest", best(clear, s => s.rotation), "deg", 0), scalar("stanceWidth", stance, "ratio", 2, stance === null ? { reason: "feet" } : {}), scalar("headMovement", headMove, "torso", 2)
  ];
  const cycles: Cycle[] = strikes.map(s => ({ start: Math.max(0, s.time - .25), peak: s.time, end: s.time + .1, side: s.side }));
- return { scalars, findings: rank(findings), cycles, driver: null, strikes };
+ return { scalars, findings: rank(findings), cycles, driver: null, strikes, dodges: away };
 }

@@ -6,6 +6,7 @@ import { evaluate, metricsOnly } from "../src/sports/fitness.ts";
 import { combinations } from "../src/sports/punches.ts";
 import { findHooks, type ArmFrame } from "../src/sports/hooks.ts";
 import { crowdedShots } from "../src/ui/who.ts";
+import { dodges } from "../src/sports/defense.ts";
 import type { Strike } from "../src/types.ts";
 import { guardAtPunches, guardHeight, guardFrom, elbowFrom, handsBetween, inFront, knuckles } from "../src/guard/verdict.ts";
 import { extensionEvents, rotationExtent } from "../src/sports/boxing.ts";
@@ -193,4 +194,19 @@ test("who is the athlete: asked only when two people of a similar size are there
  const man = (x: number, k: number) => sideArm(.3).map(p => ({ ...p, x: x + (p.x - .5) * k, y: .5 + (p.y - .5) * k })), image = { width: 1000, height: 1000 } as HTMLCanvasElement, shot = (...people: ReturnType<typeof man>[]) => ({ time: 1, image, people });
  assert.equal(crowdedShots([shot(man(.3, .5), man(.7, .5)), shot(man(.3, .5), man(.7, .5))]).length, 2);
  assert.equal(crowdedShots([shot(man(.3, .5), man(.7, .5)), shot(man(.3, .5))]).length, 0, "one still only"); assert.equal(crowdedShots([shot(man(.3, .8), man(.8, .1)), shot(man(.3, .8), man(.8, .1))]).length, 0, "somebody far behind");
+});
+
+test("head off the line: only with the hands in place, no punch, and a way back", () => {
+ const fps = 30, x = (n: number) => .5 + n / 1000, y = (n: number) => n / 1000;
+ // Front view: shoulders at y 300, hips 420 (torso 120), ankles 660; the move is at 2 s, `side`/`down` in px at its peak.
+ const clip = (side: number, down: number, hips: number, hand = 0) => Array.from({ length: fps * 5 }, (_, i) => {
+  const time = i / fps, f = Math.max(0, 1 - Math.abs(time - 2) / .4), lm = Array.from({ length: 33 }, () => ({ x: x(0), y: y(250), z: 0, visibility: .9 })), set = (k: number, a: number, b: number) => { lm[k] = { ...lm[k], x: x(a), y: y(b) }; };
+  set(0, side * f, 250 + down * f); set(7, 15 + side * f, 250 + down * f); set(8, -15 + side * f, 250 + down * f);
+  for (const [k, s] of [[11, 1], [12, -1]] as const) { set(k, 45 * s + .7 * side * f, 300 + down * f); set(k + 2, 50 * s + .7 * side * f, 350 + down * f); set(k + 4, 25 * s + .7 * side * f + (s > 0 ? hand * f : 0), 285 + down * f); set(k + 12, 30 * s, 420 + hips * f); set(k + 14, 55 * s, 540 + hips * f / 2); set(k + 16, 70 * s, 660); }
+  return { time, width: 1000, height: 1000, landmarks: lm };
+ });
+ const find = (c: ReturnType<typeof clip>, punches: number[] = []) => dodges(buildBody(c, .5), punches, [], 1, true);
+ assert.deepEqual(find(clip(60, 10, 0)).map(d => d.kind), ["slip"]); assert.deepEqual(find(clip(0, 60, 50)).map(d => d.kind), ["duck"]);
+ assert.equal(find(clip(60, 10, 0), [2.1]).length, 0, "together with a punch"); assert.equal(find(clip(60, 10, 0, 90)).length, 0, "the hand leaves its place");
+ assert.equal(find(clip(60, 10, 0), [2.8])[0].counter, true); assert.equal(find(clip(12, 5, 0)).length, 0, "a small sway of the stance");
 });

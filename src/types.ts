@@ -68,6 +68,8 @@ export type Reliability = { suspectShare: number; frames: number };
  */
 /** Knuckles between the punches, torso lengths below the nose; null: not seen, or this hand is punching. */
 export type HandLook = { time: number; l: number | null; r: number | null };
+/** The head leaves the line and comes back while the hands stay and no punch is thrown. */
+export type Dodge = { time: number; start: number; end: number; kind: "duck" | "slip" | "sway"; drop: number; shift: number; /** A punch of the same boxer follows within a second. */ counter: boolean };
 /** From the close look at the arms: a hook, or a swing with only some of its signs. */
 export type HookLook = { time: number; side: 'l' | 'r'; hook: boolean };
 export type GuardLook = { time: number; side: 'l' | 'r'; y: number | null; elbow?: number | null };
@@ -77,7 +79,7 @@ export type Report = {
  source: 'file' | 'camera' | 'live'; decode?: string; samples: Sample[];
  metrics: Metric[]; scalars: Scalar[]; findings: Finding[]; cycles: Cycle[]; segments: Segment[];
  coverage: number; driver: string | null; view: View; athlete: Athlete; exerciseInfo?: ExerciseInfo;
- reps?: Rep[]; strikes?: Strike[]; rg?: { events: RgEvent[]; score: RgScore }; guardLooks?: GuardLook[]; hookLooks?: HookLook[]; handLooks?: HandLook[];
+ reps?: Rep[]; strikes?: Strike[]; dodges?: Dodge[]; rg?: { events: RgEvent[]; score: RgScore }; guardLooks?: GuardLook[]; hookLooks?: HookLook[]; handLooks?: HandLook[];
  reliability: Reliability; elapsedMs: number; interrupted: boolean; processedDuration?: number;
 };
 export type ReportSummary = {

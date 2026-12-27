@@ -21,7 +21,7 @@ export function findingParams(r: Report, f: Finding): Record<string, string | nu
  return p;
 }
 export const findingTitle = (r: Report, f: Finding) => f.title && !f.code ? f.title : f.code === "guard_low" && f.params?.hand ? t("f.guard_low.on", { hand: t("hand." + f.params.hand) }) : ["guard_drop", "guard_held", "elbow_open", "elbow_closed"].includes(f.code) && f.params?.on ? t("f." + f.code + ".on", { on: t("on." + f.params.on), hand: t((f.code.startsWith("elbow") ? "elbow." : "hand.") + f.params.hand) }) : t("f." + f.code + ".t", findingParams(r, f));
-export const findingDetail = (r: Report, f: Finding) => f.detail && !f.code ? f.detail : t("f." + f.code + ".d", findingParams(r, f));
+export const findingDetail = (r: Report, f: Finding) => f.detail && !f.code ? f.detail : f.code === "head_moves" && f.params?.answer ? t("f.head_moves.d") + " " + t("f.head_moves.answer") : t("f." + f.code + ".d", findingParams(r, f));
 function timeChips(f: Finding, enabled: boolean): string {
  const times = (f.times?.length ? f.times : f.time !== undefined ? [f.time] : []).slice(0, 8);
  return times.length ? "<div class=\"chips\">" + times.map(x => "<button class=\"time-link\" data-time=\"" + x + "\"" + (enabled ? "" : " disabled") + ">" + icon("play", 12) + " " + formatTime(x) + "</button>").join("") + "</div>" : "";
@@ -50,6 +50,12 @@ function scalarRows(list: Scalar[], threshold = 0): string {
 function guardWord(r: Report, s: Strike): string {
  if (s.guard === null) return "none"; const [up, down] = r.guardLooks ? [GUARD_UP, GUARD_DOWN] : [.25, .3];
  return s.guard >= -up ? "up" : s.guard < -down ? "down" : "mid";
+}
+/** Moments when the head left the line; only where to, not which punch it was for. */
+function dodgeTable(r: Report, video: boolean): string {
+ if (!r.dodges?.length) return "";
+ return "<section class=\"panel table-panel\"><div class=\"section-heading\"><h3>" + t("report.dodges") + "</h3><span class=\"mini muted\">" + t("report.dodgesNote") + "</span></div><div class=\"scroll\"><table><thead><tr><th>" + t("col.time") + "</th><th>" + t("col.where") + "</th><th>" + t("col.after") + "</th></tr></thead><tbody>" +
+  r.dodges.map(d => "<tr><td><button class=\"time-link\" data-time=\"" + d.time + "\"" + (video ? "" : " disabled") + ">" + formatTimePrecise(d.time) + "</button></td><td>" + t("dodge." + d.kind) + "</td><td>" + (d.counter ? t("dodge.answer") : "—") + "</td></tr>").join("") + "</tbody></table></div></section>";
 }
 /** "Jab", "cross", "uppercut"… From the side a straight punch and a hook look the same; the note under the title says so. */
 function strikeName(s: Strike): string {
@@ -121,7 +127,7 @@ export function renderReport(el: HTMLElement, r: Report, hooks: ReportHooks): { 
   "<div class=\"notice\">" + icon("help", 19) + "<p>" + esc(t("sport." + r.sport + ".scope")) + " " + t("report.scopeTail", { pct: Math.round(r.threshold * 100) }) + "</p></div>" +
   rgScorePanel(r) +
   "<div class=\"report-grid\">" + findingsPanel(r, video) + "<section class=\"panel\"><div class=\"section-heading\"><h3>" + t("report.technique") + "</h3><span class=\"mini muted\">" + t("report.techniqueNote") + "</span></div><div class=\"metrics-table\">" + scalarRows(r.scalars, r.threshold) + "</div></section></div>" +
-  detailTable(r, video) +
+  detailTable(r, video) + dodgeTable(r, video) +
   "<section class=\"panel graph-panel\"><div class=\"section-heading\"><h3>" + t("report.chart") + "</h3><select id=\"chart-metric\" aria-label=\"" + t("report.chart") + "\">" + r.metrics.map(m => "<option value=\"" + m.id + "\"" + (m.id === r.driver ? " selected" : "") + ">" + esc(t("m." + m.id)) + "</option>").join("") + "</select></div><p class=\"mini muted\" id=\"chart-description\"></p><div class=\"chart-wrap\" id=\"chart\"></div><p class=\"mini muted\">" + t("report.chartNote") + "</p></section>" +
   "<section class=\"panel\"><div class=\"section-heading\"><h3>" + t("report.metrics") + "</h3><span class=\"mini muted\">" + t("report.metricsNote") + "</span></div><div class=\"metrics-table\"><div class=\"metric-row table-head\"><span>" + t("col.metric") + "</span><span>" + t("col.value") + "</span><span>" + t("col.coverage") + "</span></div>" + metricRows + "</div></section>" +
   exercisePanel(r) +

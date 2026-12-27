@@ -40,7 +40,7 @@ export function makeReport(input: ReportInput): Report {
   fileName: input.fileName, fileSize: input.fileSize, fileModified: input.fileModified, duration, fps: input.fps, threshold: input.threshold,
   modelId: input.modelId ?? "lite", model: MODEL_NAMES[input.modelId ?? "lite"], source: input.source ?? "file", decode: input.decode,
   samples, metrics, scalars: result.scalars, findings: [...result.findings, ...findings], cycles: result.cycles, segments: result.segments ?? segments,
-  coverage, driver: result.driver, view, athlete, exerciseInfo: result.exerciseInfo, reps: result.reps, strikes: result.strikes, rg: result.rg, ...(input.guardLooks ? { guardLooks: input.guardLooks } : {}), ...(input.hookLooks ? { hookLooks: input.hookLooks } : {}), ...(input.handLooks ? { handLooks: input.handLooks } : {}),
+  coverage, driver: result.driver, view, athlete, exerciseInfo: result.exerciseInfo, reps: result.reps, strikes: result.strikes, ...(result.dodges?.length ? { dodges: result.dodges } : {}), rg: result.rg, ...(input.guardLooks ? { guardLooks: input.guardLooks } : {}), ...(input.hookLooks ? { hookLooks: input.hookLooks } : {}), ...(input.handLooks ? { handLooks: input.handLooks } : {}),
   reliability: rel, elapsedMs: input.elapsedMs, interrupted: !!input.interrupted, processedDuration: input.processedDuration
  };
 }
