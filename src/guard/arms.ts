@@ -4,7 +4,7 @@ import { findHooks, type ArmFrame } from "../sports/hooks.ts";
 import { CROP, type Arms, type Eye, type Joint } from "./look.ts";
 /**
  * Where the arms move fast, RTMPose looks at the upper body 30 times a second and hooks.ts decides about hooks. Between
- * the punches a frame now and then is enough to know where the hands rest.
+ * the punches a frame every .2 s shows where the hands are. The guard is judged from the same frames (verdict.ts).
  */
 const STEP = 1 / 30, REST_EVERY = .2, FAST = 7, BEFORE = .3, AFTER = .2, MAX_FRAMES = 1500, SLICE = 5, EDGE = .01, KNEE_UP = .38, KICK_NEAR = .5;
 type Body = { x: number; y: number; torso: number };
@@ -41,7 +41,7 @@ export function plan(samples: Sample[], punches: number[] = []): { t: number; re
  const slices = Math.ceil((last + STEP) / SLICE), keep = Math.max(1, Math.floor(slices * MAX_FRAMES / out.length)), chosen = new Set(Array.from({ length: keep }, (_, i) => Math.floor(i * slices / keep)));
  return out.filter(f => chosen.has(Math.floor(f.t / SLICE)));
 }
-export async function lookAtArms(eye: Eye, r: Report, progress: (fraction: number) => void): Promise<HookLook[] | undefined> {
+export async function lookAtArms(eye: Eye, r: Report, progress: (fraction: number) => void): Promise<{ frames: ArmFrame[]; hooks: HookLook[]; kicks: number[] } | undefined> {
  const samples = r.samples, want = plan(samples, (r.strikes ?? []).filter(s => s.limb === "arm").map(s => s.time)); if (want.length < 8) return undefined;
  const jobs: Promise<ArmFrame>[] = []; let k = 0, ready = 0, failed: unknown;
  for (const f of want) {
@@ -52,12 +52,12 @@ export async function lookAtArms(eye: Eye, r: Report, progress: (fraction: numbe
   const arm = (a: Arms["l"]) => { const p = { s: at(a.shoulder), e: at(a.elbow), w: at(a.wrist) }; return { ...p, score: inside(p.s) && inside(p.e) && inside(p.w) ? Math.min(a.shoulder.score, a.elbow.score, a.wrist.score) : 0 }; };
   if (failed) throw failed;
   const { done } = await eye.post(f.t, z, left, top, s.width, s.height);
-  const job = done.then((q): ArmFrame => { const l = at(q.l.hip), rr = at(q.r.hip); progress(++ready / want.length); return { t: f.t, l: arm(q.l), r: arm(q.r), hips: [(l[0] + rr[0]) / 2, (l[1] + rr[1]) / 2], rest: f.rest }; });
+  const job = done.then((q): ArmFrame => { const l = at(q.l.hip), rr = at(q.r.hip); progress(++ready / want.length); return { t: f.t, l: arm(q.l), r: arm(q.r), hips: [(l[0] + rr[0]) / 2, (l[1] + rr[1]) / 2], rest: f.rest, sample: s }; });
   job.catch(e => { failed = e; }); jobs.push(job);
  }
  const frames = await Promise.all(jobs);
  const kicks = kneeUp(samples), hooks = findHooks(frames).filter(h => !kicks.some(t => Math.abs(t - h.time) < KICK_NEAR));
  // A punch in a slice that was skipped is not called a jab only because nobody looked.
  const unseen = (r.strikes ?? []).filter(s => s.limb === "arm" && !frames.some(f => Math.abs(f.t - s.time) <= REST_EVERY)).map(s => ({ time: s.time, side: s.side, hook: false }));
- return [...hooks, ...unseen].sort((a, b) => a.time - b.time);
+ return { frames, hooks: [...hooks, ...unseen].sort((a, b) => a.time - b.time), kicks };
 }

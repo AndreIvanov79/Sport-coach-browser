@@ -1,4 +1,4 @@
-import type { HookLook } from "../types.ts";
+import type { HookLook, Sample } from "../types.ts";
 import { median, percentile } from "../core/stats.ts";
 /**
  * The hook, as the coach describes it. No sign is enough alone; they count together, over the whole punch:
@@ -11,7 +11,7 @@ import { median, percentile } from "../core/stats.ts";
  */
 type XY = readonly [number, number];
 /** One frame: shoulder, elbow, wrist of both arms and the hips in pixels; score is the weakest joint of the arm, 0 when a joint is cut off by the edge. */
-export type ArmFrame = { t: number; l: { s: XY; e: XY; w: XY; score: number }; r: { s: XY; e: XY; w: XY; score: number }; hips: XY; /** Looked at only to know where the hands rest. */ rest?: boolean };
+export type ArmFrame = { t: number; l: { s: XY; e: XY; w: XY; score: number }; r: { s: XY; e: XY; w: XY; score: number }; hips: XY; /** Looked at only to know where the hands rest. */ rest?: boolean; /** The body pass at that moment: the nose, the trunk. */ sample?: Sample };
 
 const LONGEST = .8, GROWS = .35, OPENS = 125, ALONG = .8, ELBOW_LOW = .4, ELBOW_HIGH = -.35, STANDS = .7, ACROSS = .4, SPEED = 2.5, SLOW = 1.5, SCORE = .45, UNSURE = .35, SHORT = .75, COPIED = .15, MIN_JOINT = .25;
 const AWAY = .2, LEAD_IN = .45, AFTER = .2, SHORTEST = .06, REST_AROUND = 2, SAME = .4;

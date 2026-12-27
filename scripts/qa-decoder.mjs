@@ -28,7 +28,7 @@ const inject = () => {
 async function run(name, setup, midway = false) {
  const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 }, locale: "en-US" });
  await ctx.addInitScript(inject);
- const page = await ctx.newPage(), warnings = [];
+ const page = await ctx.newPage(), warnings = []; await page.addInitScript(() => { setInterval(() => document.querySelector("#who:not([hidden]) #who-skip")?.click(), 200) });
  page.on("console", m => { if (m.text().includes("[sport-coach]")) warnings.push(m.text()); });
  page.on("pageerror", e => warnings.push("pageerror: " + e));
  await page.goto(origin + "/" + sport + "/pwa/?e2e&cpu");

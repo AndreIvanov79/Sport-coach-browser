@@ -33,7 +33,7 @@ export const profiles: Record<Sport, Profile> = {
    { id: "combination", driver: null }, { id: "bag", driver: null }, { id: "mitts", driver: null },
    { id: "kicks", driver: null }, { id: "defense", driver: null }, { id: "footwork", driver: null }
   ],
-  metrics: [...body, "guard", "headOffset"], tableMetrics: [...body, "guard", "headOffset"]
+  metrics: [...body, "guard", "headOffset"], tableMetrics: [...body, "headOffset"]
  },
  rg: {
   id: "rg", accent: "#c3b1ff", defaultFps: 15,

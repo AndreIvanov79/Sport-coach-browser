@@ -5,7 +5,9 @@ import { rank } from "../src/core/findings.ts";
 import { evaluate, metricsOnly } from "../src/sports/fitness.ts";
 import { combinations } from "../src/sports/punches.ts";
 import { findHooks, type ArmFrame } from "../src/sports/hooks.ts";
-import { guardHeight, guardFrom, guardWrist, elbowFrom, inFront, strikesToLook } from "../src/guard/verdict.ts";
+import { crowdedShots } from "../src/ui/who.ts";
+import type { Strike } from "../src/types.ts";
+import { guardAtPunches, guardHeight, guardFrom, elbowFrom, handsBetween, inFront, knuckles } from "../src/guard/verdict.ts";
 import { extensionEvents, rotationExtent } from "../src/sports/boxing.ts";
 import { recognise, rgFrames, scoreRoutine, splitDeduction } from "../src/sports/rg.ts";
 import { buildBody } from "../src/core/body.ts";
@@ -56,21 +58,20 @@ test("boxing report: clear strikes only, the punch and hand named, no counts", (
  const poor = make(.34, true); assert.ok(poor.strikes!.length >= 5); assert.ok(poor.strikes!.every(s => !s.clear));
  assert.ok(!poor.findings.some(q => q.code === "guard_drop")); assert.ok(poor.findings.some(q => q.code === "few_clear"));
 });
-test("close look: agreeing reads only, grey zones say nothing", () => {
+const clearArms = (list: Strike[]) => list.filter(q => q.clear && q.limb === "arm");
+test("close look: agreeing reads only", () => {
  const at = (...v: number[]) => v.map(y => ({ y, score: .5 }));
  assert.equal(guardHeight(at(.1, .12, .11)), .11); assert.equal(guardHeight(at(.1, .12)), null, "too few"); assert.equal(guardHeight(at(.1, .7, .1, .7)), null, "disagree");
  assert.equal(guardHeight(at(.1, .1, .1).map(r => ({ ...r, score: .1 }))), null, "hand not found");
  const g = (y: number | null, elbow: number | null = null) => [{ time: 1, side: "l" as const, y, elbow }], s = { time: 1.02, side: "l" as const };
- assert.equal(guardFrom(g(.2), s), -.2); assert.equal(guardFrom(g(.5), s), -.5); assert.equal(guardFrom(g(.3), s), null); assert.equal(guardFrom(g(.5), { ...s, side: "r" }), null);
+ assert.equal(guardFrom(g(.2), s), -.2); assert.equal(guardFrom(g(.5), s), -.5); assert.equal(guardFrom(g(null), s), null); assert.equal(guardFrom(g(.5), { ...s, side: "r" }), null);
  assert.equal(elbowFrom(g(null, -.4), s), -.4); assert.equal(elbowFrom(g(null, 0), s), 0); assert.equal(elbowFrom(g(null, -.2), s), -.2);
- const w = at(.45, .45, .45), e = (score: number) => w.map(() => ({ y: 0, score }));
- assert.equal(guardWrist(w, e(.4)), .45); assert.equal(guardWrist(w, e(.3)), null, "dropped only with the elbow seen"); assert.equal(guardWrist(at(.7, .7, .7), e(.4)), null, "a hand in a mirror"); assert.equal(guardWrist(at(.1, .1, .1), e(0)), .1);
  const lm = sideArm(.9); assert.ok(inFront(lm, 1000, 1000, "l", { x: 560, y: 380 })! > .1); assert.ok(inFront(lm, 1000, 1000, "l", { x: 400, y: 380 })! < -.25);
  assert.equal(inFront(sideArm(.2), 1000, 1000, "l", { x: 560, y: 380 }), null, "punch towards the camera");
 });
 test("close look decides the guard and the elbow in the report", () => {
  const fps = 30, base = { sport: "boxing" as const, exercise: "auto", fileName: "b.mp4", fps, threshold: .65, elapsedMs: 1, duration: 6, samples: samples(fps * 6, fps, (_, x) => { const ph = x % 1; return ph > .3 && ph < .55 ? sideArm(.95 - Math.abs(ph - .42) * 2) : sideArm(.3); }) };
- const first = makeReport(base), looks = strikesToLook(first.strikes!).map(q => ({ time: q.time, side: q.side, y: .5, elbow: -.4 }));
+ const first = makeReport(base), looks = clearArms(first.strikes!).map(q => ({ time: q.time, side: q.side, y: .6, elbow: -.4 }));
  const r = makeReport({ ...base, guardLooks: looks }), code = (c: string) => r.findings.find(f => f.code === c);
  assert.equal(code("guard_drop")?.params?.hand, "r"); assert.equal(code("elbow_open")?.params?.on, "jab"); assert.equal(r.scalars.find(q => q.id === "elbowOpen")?.value, 100);
  const good = makeReport({ ...base, guardLooks: looks.map(q => ({ ...q, y: .1, elbow: .05 })) });
@@ -165,6 +166,31 @@ test("the close look names hooks in the report; a doubtful swing is neither a ho
  const hookLooks = [...times.slice(0, 4).map(time => ({ time, side: "l" as const, hook: true })), { time: times[4], side: "l" as const, hook: false }], r = makeReport({ ...base, hookLooks }), at = (x: number) => r.strikes!.filter(s => s.side === "l" && Math.abs(s.time - x) < .3);
  for (const x of times.slice(0, 4)) { assert.equal(at(x).length, 1); assert.equal(at(x)[0].kind, "hook"); assert.equal(at(x)[0].clear, true); assert.equal(at(x)[0].extension, null); }
  assert.equal(at(times[4])[0].kind, undefined); assert.equal(at(times[4])[0].clear, false);
- const looks = strikesToLook(r.strikes!).map(q => ({ time: q.time, side: q.side, y: .5, elbow: null }));
+ const looks = clearArms(r.strikes!).map(q => ({ time: q.time, side: q.side, y: .6, elbow: null }));
  assert.equal(makeReport({ ...base, hookLooks, guardLooks: looks }).findings.find(f => f.code === "guard_drop")?.params?.on, "hook");
+});
+
+test("the guard from the close frames: knuckles, not the wrist; a hand put on the other arm is not judged", () => {
+ // Nose at y 200, torso 100 px (shoulders 230, hips 330).
+ const lm = Array.from({ length: 33 }, () => ({ x: .3, y: .5, z: 0, visibility: .9 })); lm[0] = { ...lm[0], y: .2 }; for (const k of [11, 12]) lm[k] = { ...lm[k], y: .23 }; for (const k of [23, 24]) lm[k] = { ...lm[k], y: .33 };
+ const sample = { time: 0, width: 1000, height: 1000, landmarks: lm }, arm = (e: P2, w: P2, score = .6) => ({ s: [300, 230] as P2, e, w, score });
+ const frame = (t: number, r: ReturnType<typeof arm>): ArmFrame => ({ t, l: arm([350, 235], [400, 235]), r, hips: [300, 330], rest: true, sample });
+ const up = arm([290, 280], [300, 235]), down = arm([290, 280], [320, 275]);
+ assert.ok(Math.abs(knuckles(frame(1, up), "r")! - .17) < .01, "the wrist is .35 below the nose, the knuckles are at the jaw");
+ assert.equal(knuckles(frame(1, arm([352, 236], [398, 236])), "r"), null); assert.equal(knuckles(frame(1, arm([290, 280], [300, 235], .1)), "r"), null);
+ const at = (r: ReturnType<typeof arm>) => [.94, .97, 1, 1.03, 1.06].map(t => frame(t, r)), punch = [{ time: 1, side: "l", limb: "arm", clear: true } as Strike];
+ assert.ok(guardAtPunches(at(up), punch)[0].y! < .2); assert.ok(guardAtPunches(at(down), punch)[0].y! > .5); assert.equal(guardAtPunches(at(arm([290, 280], [320, 275], .27)), punch)[0].y, null, "an accusation needs a hand seen well");
+ const rest = Array.from({ length: 40 }, (_, i) => frame(i * .2, down)), hands = handsBetween(rest, punch, [2.5]);
+ assert.ok(hands.every(h => Math.abs(h.time - 1) < 2 && Math.abs(h.time - 2.5) >= .5 && h.r! > .6)); assert.ok(hands.every(h => h.l === null || Math.abs(h.time - 1) >= .4), "the punching hand is not a dropped hand");
+});
+test("hands low between the punches: named, with the moments; a few looks say nothing", () => {
+ const fps = 30, base = { sport: "boxing" as const, exercise: "auto", fileName: "b.mp4", fps, threshold: .65, elapsedMs: 1, duration: 6, samples: samples(fps * 6, fps, (_, x) => { const ph = x % 1; return ph > .3 && ph < .55 ? sideArm(.95 - Math.abs(ph - .42) * 2) : sideArm(.3); }) };
+ const hands = (r: number, n = 20) => Array.from({ length: n }, (_, i) => ({ time: i * .2, l: .1, r })), find = (h: ReturnType<typeof hands>) => makeReport({ ...base, guardLooks: [], handLooks: h });
+ const low = find(hands(.8)), f = low.findings.find(q => q.code === "guard_low")!; assert.deepEqual(f.params, { hand: "r", share: 100 }); assert.ok(f.times!.length <= 3); assert.equal(low.scalars.find(s => s.id === "handsLow")?.value, 100);
+ assert.ok(find(hands(.1)).findings.some(q => q.code === "guard_kept")); assert.ok(!find(hands(.8, 8)).findings.some(q => q.code.startsWith("guard_low")));
+});
+test("who is the athlete: asked only when two people of a similar size are there", () => {
+ const man = (x: number, k: number) => sideArm(.3).map(p => ({ ...p, x: x + (p.x - .5) * k, y: .5 + (p.y - .5) * k })), image = { width: 1000, height: 1000 } as HTMLCanvasElement, shot = (...people: ReturnType<typeof man>[]) => ({ time: 1, image, people });
+ assert.equal(crowdedShots([shot(man(.3, .5), man(.7, .5)), shot(man(.3, .5), man(.7, .5))]).length, 2);
+ assert.equal(crowdedShots([shot(man(.3, .5), man(.7, .5)), shot(man(.3, .5))]).length, 0, "one still only"); assert.equal(crowdedShots([shot(man(.3, .8), man(.8, .1)), shot(man(.3, .8), man(.8, .1))]).length, 0, "somebody far behind");
 });

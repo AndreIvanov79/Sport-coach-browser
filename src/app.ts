@@ -1,9 +1,10 @@
 import "./style.css";
 import type { Lang, ModelId, Report, Seed } from "./types.ts";
 import { profiles } from "./profiles.ts";
-import { AnalysisAborted, analyzeVideo, mediaError } from "./analyzer.ts";
+import { AnalysisAborted, analyzeVideo, mediaError, stills } from "./analyzer.ts";
 import { EngineError, availableModels } from "./engine.ts";
-import { guardAvailable, lookAtGuard, withEye } from "./guard/look.ts";
+import { guardAvailable, withEye } from "./guard/look.ts";
+import { guardAtPunches, handsBetween } from "./guard/verdict.ts";
 import { lookAtArms } from "./guard/arms.ts";
 import { makeReport } from "./core/report.ts";
 import { persistStorage, saveReport } from "./storage.ts";
@@ -14,6 +15,7 @@ import { renderReport } from "./ui/report-view.ts";
 import { renderHistory } from "./ui/history-view.ts";
 import { LiveSession } from "./ui/live.ts";
 import { canChoose, clearFrames, currentCandidate, seedAt, type Pin } from "./ui/picker.ts";
+import { askWho, crowdedReport, crowdedShots, type Shot } from "./ui/who.ts";
 import { personGeometry } from "./core/track.ts";
 import { idle, refreshPwaTexts, setupPwa } from "./ui/pwa.ts";
 import { bindFullscreen } from "./ui/fullscreen.ts";
@@ -42,8 +44,8 @@ if (workout) {
 const saveSettings = () => { if (workout) return; try { localStorage.setItem(SETTINGS, JSON.stringify(settings)); } catch { /* ignore */ } };
 let file: File | null = null, objectUrl: string | null = null, report: Report | null = null, controller: AbortController | null = null;
 let durationOverride: number | undefined, frameLoop = 0, live: LiveSession | null = null, playhead: ((time: number) => void) | null = null;
-// A tap on the athlete in the paused video, before or after the analysis (several people in the frame).
-let pin: Pin | null = null, picking = false;
+// "Another athlete" after the analysis: the other people of the paused frame are outlined.
+let picking = false;
 let source: Report["source"] = "file", view: "analysis" | "report" | "live" | "history" = "analysis";
 document.documentElement.style.setProperty("--accent", profile.accent);
 if (workout?.lang) setLang(workout.lang, false);
@@ -108,8 +110,9 @@ app.innerHTML = `
  <div class="stage" id="stage">
   <input type="file" id="file-input" accept="video/*" hidden><input type="file" id="attach-input" accept="video/*" hidden>
   <button class="dropzone" id="dropzone"><div class="motion-art" aria-hidden="true"><svg viewBox="0 0 240 140" fill="none"><ellipse cx="120" cy="117" rx="76" ry="9" stroke="currentColor" opacity=".15"/><path d="M51 43v-15h15m108 0h15v15M51 86v15h15m108 0h15V86" stroke="currentColor" opacity=".4"/><g stroke="currentColor" stroke-width="3" stroke-linecap="round"><circle cx="128" cy="29" r="9"/><path d="m125 43-14 29 28 20 17 25m-45-45-27 25-22 14m56-57 26 10 21-21m-40 0-27 8-16-15"/></g><g fill="currentColor"><circle cx="111" cy="72" r="4"/><circle cx="139" cy="92" r="4"/><circle cx="84" cy="97" r="4"/><circle cx="144" cy="64" r="4"/><circle cx="98" cy="51" r="4"/></g></svg></div><strong data-i18n="app.drop"></strong><span data-i18n="app.dropOr"></span><small data-i18n="app.formats"></small></button>
-  <div class="video-wrap" id="player-section" tabindex="0" hidden><video id="player" controls playsinline preload="metadata"></video><canvas id="pose-overlay" aria-hidden="true"></canvas><div class="pick-layer" id="pick-layer"></div><div class="athlete-pin" id="athlete-pin" hidden><span data-i18n="pick.pin"></span></div><span class="video-label" id="video-label"></span></div>
+  <div class="video-wrap" id="player-section" tabindex="0" hidden><video id="player" controls playsinline preload="metadata"></video><canvas id="pose-overlay" aria-hidden="true"></canvas><div class="pick-layer" id="pick-layer"></div><span class="video-label" id="video-label"></span></div>
   <div class="stage-hint" id="pick-hint" hidden>${icon("user", 16)}<span id="pick-hint-text"></span><button class="text-button" id="pick-cancel" type="button" data-i18n="app.cancel"></button></div>
+  <section class="who" id="who" aria-labelledby="who-title" hidden></section>
   <section class="stage-progress" id="progress-section" hidden aria-live="polite"><canvas id="progress-mini" aria-hidden="true"></canvas><div class="progress-body"><div><strong id="progress-title"></strong><span id="progress-percent">0%</span></div><progress id="progress" max="1" value="0"></progress><div class="progress-bottom"><span id="progress-detail"></span><button class="text-button" id="cancel" data-i18n="app.cancel"></button></div></div></section>
  </div>
  <div class="notice error" id="error" role="alert" hidden></div>
@@ -125,7 +128,7 @@ app.innerHTML = `
    <button class="icon-button" id="step-back" type="button" data-i18n-aria="app.stepBack">${icon("prev", 16)}</button><button class="icon-button" id="step-fwd" type="button" data-i18n-aria="app.stepFwd">${icon("next", 16)}</button>
    <label class="chip-toggle"><input type="checkbox" id="show-skeleton" checked><span data-i18n="app.skeleton"></span></label>
    <label class="chip-toggle"><input type="checkbox" id="show-angles" checked><span data-i18n="app.angles"></span></label>
-   <button class="chip-toggle chip-button" id="pick-mode" type="button" aria-pressed="false" data-i18n-aria="ctl.athlete">${icon("user", 14)}<span data-i18n="ctl.athlete"></span></button>
+   <button class="chip-toggle chip-button" id="pick-mode" type="button" hidden aria-pressed="false" data-i18n-aria="ctl.athlete">${icon("user", 14)}<span data-i18n="ctl.athlete"></span></button>
    <button class="icon-button" id="fullscreen" type="button" data-i18n-aria="app.fullscreen">${icon("expand", 18)}</button>
   </div>
   <p class="controls-note" id="file-label"></p>
@@ -193,9 +196,14 @@ function fail(error: unknown) {
 function updateControls() {
  const busy = !!controller;
  for (const id of ["exercise", "fps", "threshold", "model", "source-file", "source-camera", "menu-file", "nav-live", "dropzone"]) $<HTMLButtonElement>(id).disabled = busy;
- $<HTMLButtonElement>("analyze").disabled = busy || !file;
- // Player tools only make sense with a video on screen; the report button only once there is a report.
- $("player-tools").querySelectorAll<HTMLButtonElement | HTMLInputElement>("button, input").forEach(el => { el.disabled = !file; });
+ // One next step at a time. With a finished report "Analyse" comes back only when the settings are no longer those of the report.
+ const r = report, same = !!r && !!file && !r.interrupted && r.fps === settings.fps && r.exercise === settings.exercise && r.modelId === settings.model && Math.round(r.threshold * 100) === settings.threshold;
+ $<HTMLButtonElement>("analyze").disabled = busy || !file; $("analyze").hidden = same;
+ const label = $("analyze").querySelector<HTMLElement>("span")!; label.dataset.i18n = r && file ? "ctl.again" : "ctl.analyze"; label.textContent = t(label.dataset.i18n);
+ // Player tools only with a video that can be played; the skeleton, the angles and the athlete only with a report.
+ $("player-tools").hidden = !file || busy;
+ for (const id of ["show-skeleton", "show-angles"]) $(id).closest<HTMLElement>(".chip-toggle")!.hidden = !r;
+ $("pick-mode").hidden = !r || !file || !choosable;
  $("report-button").hidden = !report; $<HTMLButtonElement>("nav-report").disabled = !report;
 }
 function setFile(next: File, recordedDuration?: number, keepReport = false) {
@@ -204,7 +212,7 @@ function setFile(next: File, recordedDuration?: number, keepReport = false) {
  if (next.size > 1024 * 1024 * 1024) { fail(new Error(t("err.tooBig"))); return; }
  stopOverlay(); if (objectUrl) URL.revokeObjectURL(objectUrl);
  file = next; durationOverride = recordedDuration; objectUrl = URL.createObjectURL(next); playerRetries = 0; player.removeAttribute("poster");
- if (!keepReport) { report = null; source = "file"; pin = null; }
+ if (!keepReport) { report = null; source = "file"; }
  setPicking(false);
  player.src = objectUrl; player.load(); $("dropzone").hidden = true; $("player-section").hidden = false; $("error").hidden = true;
  const meta = next.name + " · " + (next.size / 1048576).toFixed(1) + " MB"; $("file-label").textContent = meta; $("source-meta").textContent = meta;
@@ -257,10 +265,10 @@ const dropTarget = document.body;
 dropTarget.addEventListener("dragover", event => { event.preventDefault(); $("dropzone").classList.add("dragover"); });
 dropTarget.addEventListener("dragleave", () => $("dropzone").classList.remove("dragover"));
 dropTarget.addEventListener("drop", event => { event.preventDefault(); $("dropzone").classList.remove("dragover"); const f = event.dataTransfer?.files[0]; if (f && view === "analysis") setFile(f); });
-$<HTMLInputElement>("threshold").oninput = () => { settings.threshold = Number($<HTMLInputElement>("threshold").value); $("threshold-value").textContent = settings.threshold + "%"; saveSettings(); };
-$("exercise").onchange = () => { settings.exercise = $<HTMLSelectElement>("exercise").value; saveSettings(); movementHint(); };
-$("fps").onchange = () => { settings.fps = Number($<HTMLSelectElement>("fps").value); saveSettings(); };
-$("model").onchange = () => { settings.model = $<HTMLSelectElement>("model").value as ModelId; saveSettings(); modelHint(); };
+$<HTMLInputElement>("threshold").oninput = () => { settings.threshold = Number($<HTMLInputElement>("threshold").value); $("threshold-value").textContent = settings.threshold + "%"; saveSettings(); updateControls(); };
+$("exercise").onchange = () => { settings.exercise = $<HTMLSelectElement>("exercise").value; saveSettings(); movementHint(); updateControls(); };
+$("fps").onchange = () => { settings.fps = Number($<HTMLSelectElement>("fps").value); saveSettings(); updateControls(); };
+$("model").onchange = () => { settings.model = $<HTMLSelectElement>("model").value as ModelId; saveSettings(); modelHint(); updateControls(); };
 $("lang").onchange = () => { setLang($<HTMLSelectElement>("lang").value as Lang, !workout); applyI18n(); renderCurrent(); if (view === "history") void showHistory(); };
 // Player: overlay, angle labels, slow motion, frame stepping, chart playhead.
 // The skeleton follows the frame actually on screen (requestVideoFrameCallback), not currentTime: the clock runs
@@ -307,55 +315,25 @@ function pickLayer(sample: Report["samples"][number] | undefined) {
 }
 function chooseAthlete(seed: Seed) {
  const r = report; if (!r) return;
- const next = makeReport({ ...r, seed, guardLooks: undefined, hookLooks: undefined, elapsedMs: r.elapsedMs }); report = next; renderCurrent(); toast(t("app.athleteChanged"));
- if (profile.id === "boxing" && file && guardAvailable() && next.strikes?.some(s => s.clear)) void lookAgain(next, file);
+ const next = makeReport({ ...r, seed, guardLooks: undefined, hookLooks: undefined, handLooks: undefined, elapsedMs: r.elapsedMs }); report = next; renderCurrent();
+ if (profile.id === "boxing" && file && guardAvailable() && next.strikes?.length) void lookAgain(next, file); else toast(t("app.athleteChanged"));
 }
 /** Another person was chosen: only the punches are looked at again, not the whole video. */
 async function lookAgain(r: Report, target: File) {
  if (controller) return; const own = controller = new AbortController(), resume = suspendPlayer(); stopOverlay(); updateControls(); $("progress-section").hidden = false;
- try { const next = await withGuard(r, target, own.signal); if (report === r) report = next; }
+ try { const next = await withGuard(r, target, own.signal, true); if (report === r) { report = next; if (!own.signal.aborted) toast(t("app.athleteChanged")); } }
  finally { await resume(); controller = null; $("progress-section").hidden = true; renderCurrent(); idle(); }
 }
-/**
- * "Athlete" under the video. Before the analysis: pause and tap the athlete; the analysis then follows that person
- * from the start. After it: the other people found in the frame are outlined; a tap recomputes the report at once
- * (the video is not processed again). No dialog and no second copy of the video, which froze the player on some
- * computers.
- */
+/** "Another athlete" under the video, after the analysis: the other people of the frame are outlined and can be tapped. */
 function setPicking(on: boolean) {
- picking = on && !!file && !controller;
- $("pick-mode").setAttribute("aria-pressed", String(picking || (!report && !!pin)));
- $("pick-hint").hidden = !picking;
- $("pick-layer").classList.toggle("picking", picking && !report);
- if (picking) {
-  player.pause();
-  if (report) {
-   const s = currentSample();
-   if (!(s?.candidates && s.candidates.length > 1)) { const f = clearFrames(report)[0]; if (f !== undefined) player.currentTime = report.samples[f].time; }
-   $("pick-hint-text").textContent = t(canChoose(report) ? "pick.after" : "pick.single");
-  } else $("pick-hint-text").textContent = t("pick.before");
- }
- placePin();
-}
-function placePin() {
- const el = $("athlete-pin"), vw = player.videoWidth, vh = player.videoHeight;
- const show = !!pin && !report && !!file && !!vw && player.paused && Math.abs(player.currentTime - pin.time) < .35;
- el.hidden = !show; if (!show) return;
- const box = videoBox(overlay, vw, vh);
- el.style.left = (box.ox + pin!.x * box.w) + "px"; el.style.top = (box.oy + pin!.y * box.h) + "px";
+ picking = on && !!file && !controller && !!report && canChoose(report);
+ $("pick-mode").setAttribute("aria-pressed", String(picking)); $("pick-hint").hidden = !picking;
+ if (!picking) return;
+ player.pause(); $("pick-hint-text").textContent = t("pick.after");
+ if (!((currentSample()?.candidates?.length ?? 0) > 1)) { const f = clearFrames(report!)[0]; if (f !== undefined) player.currentTime = report!.samples[f].time; }
 }
 $("pick-mode").onclick = () => setPicking(!picking);
 $("pick-cancel").onclick = () => setPicking(false);
-$("pick-layer").addEventListener("click", event => {
- if (!picking || report) return;
- const vw = player.videoWidth, vh = player.videoHeight; if (!vw || !vh) return;
- const rect = overlay.getBoundingClientRect(), box = videoBox(overlay, vw, vh);
- const x = (event.clientX - rect.left - box.ox) / box.w, y = (event.clientY - rect.top - box.oy) / box.h;
- if (x < 0 || x > 1 || y < 0 || y > 1) return;
- pin = { time: player.currentTime, x, y }; setPicking(false); toast(t("pick.pinned"));
-});
-for (const type of ["pause", "play", "seeked", "loadedmetadata"]) player.addEventListener(type, placePin);
-window.addEventListener("resize", placePin);
 function startOverlay() {
  stopOverlay();
  const tick = () => {
@@ -386,48 +364,64 @@ document.addEventListener("keydown", event => {
  if (event.key === "ArrowLeft" || event.key === "ArrowRight") { event.preventDefault(); step(event.key === "ArrowRight" ? 1 : -1); }
 });
 function seek(time: number) { if (!file) return; show("analysis"); player.pause(); player.currentTime = time; }
-const PHASES: Record<string, string> = { open: "progress.open", model: "progress.model", frames: "progress.frames" };
-/** The report with the guard judged from a close look at each punch; without it if that fails or is stopped. */
-async function withGuard(r: Report, target: File, signal: AbortSignal): Promise<Report> {
- if (profile.id !== "boxing" || !guardAvailable()) return r;
- const show = (title: string, detail: string) => { $("progress-title").textContent = t(title); $("progress-detail").textContent = t(detail); at(0); };
- const at = (f: number) => { $<HTMLProgressElement>("progress").value = f; $("progress-percent").textContent = Math.round(f * 100) + "%"; };
- const seed = r.athlete.selection === "user" ? { seed: r.athlete.seed } : {}; let next = r;
+const PHASES: Record<string, string> = { open: "progress.open", model: "progress.model", people: "who.look" };
+/** One bar for the whole wait: BODY of it is the body pass, the rest the close look (boxing). */
+const BODY = .6, closeLook = () => profile.id === "boxing" && guardAvailable();
+function showProgress(title: string, fraction: number, detail?: string) {
+ $("progress-title").textContent = title; $<HTMLProgressElement>("progress").value = fraction; $("progress-percent").textContent = Math.round(fraction * 100) + "%"; if (detail !== undefined) $("progress-detail").textContent = detail;
+}
+const stepTitle = (n: number, what: string) => t("progress.step", { n, total: 2, what: t(what) });
+/** The punches seen close: hooks and the guard, from the same frames. The report stays without them if that fails or is stopped. */
+async function withGuard(r: Report, target: File, signal: AbortSignal, again = false): Promise<Report> {
+ if (!closeLook()) return r;
+ const title = again ? t("progress.again") : stepTitle(2, "progress.close"), detail = t(again ? "progress.againDetail" : "progress.closeDetail"), at = (f: number) => showProgress(title, again ? f : BODY + (1 - BODY) * f, detail);
+ const seed = r.athlete.selection === "user" ? { seed: r.athlete.seed } : {}; at(0);
  try {
-  await withEye(target, signal, async eye => {
-   // First which punches are hooks, then the guard at every clear punch, hooks included.
-   show("progress.arms", "progress.armsDetail");
-   const hooks = await lookAtArms(eye, next, at); if (hooks) next = makeReport({ ...next, hookLooks: hooks, ...seed });
-   show("progress.guard", "progress.guardDetail");
-   const looks = await lookAtGuard(eye, next, at); if (looks) next = makeReport({ ...next, guardLooks: looks, ...seed });
+  return await withEye(target, signal, async eye => {
+   const seen = await lookAtArms(eye, r, at); if (!seen) return r;
+   // The hooks first: they are punches too, and the other hand is judged at them as well.
+   const next = makeReport({ ...r, hookLooks: seen.hooks, ...seed }), strikes = next.strikes ?? [];
+   return makeReport({ ...next, guardLooks: guardAtPunches(seen.frames, strikes), handLooks: handsBetween(seen.frames, strikes, seen.kicks), ...seed });
   });
  } catch (error) { if (!signal.aborted) { console.warn("[sport-coach] close look failed", error); toast(t("app.guardFailed")); } }
- return next;
+ return r;
 }
 async function runAnalysis(target: File, src: Report["source"]) {
  if (controller) return; if (view !== "analysis") show("analysis"); player.pause(); stopOverlay(); report = null; playhead = null; $("error").hidden = true;
  setPicking(false); controller = new AbortController(); updateControls(); $("progress-section").hidden = false;
  const fps = settings.fps, threshold = settings.threshold / 100, exercise = settings.exercise, model = models.find(m => m.id === settings.model) ?? models[0];
  const base = { sport: profile.id, exercise, fileName: target.name, fps, threshold, modelId: model.id, source: src, fileSize: target.size, fileModified: target.lastModified };
- const aspect = { value: 1 }, resume = suspendPlayer();
+ const resume = suspendPlayer(), signal = controller.signal, own = controller;
+ // Several people: ask once who the athlete is, before the long part, then run to the end.
+ let pin: Pin | null = null, asked = false, near: { x: number; y: number } | null = null;
+ const ask = async (shots: Shot[], missed = false) => { asked = true; $("progress-section").hidden = true; const p = await askWho($("who"), shots, missed, signal, () => own.abort()); $("progress-section").hidden = false; return p; };
  try {
-  const data = await analyzeVideo(target, { fps, model, signal: controller.signal, durationOverride, progress: p => {
-   $("progress-title").textContent = t(PHASES[p.phase]); $<HTMLProgressElement>("progress").value = p.fraction; $("progress-percent").textContent = Math.round(p.fraction * 100) + "%";
-   if (p.sample) { aspect.value = p.sample.width / Math.max(1, p.sample.height); $("progress-detail").textContent = t("progress.detail", { time: formatTime(p.sample.time), people: p.sample.people ?? 0 }); drawMini($<HTMLCanvasElement>("progress-mini"), p.sample.candidates?.[0], aspect.value, profile.accent); }
-  } });
+  const data = await analyzeVideo(target, { fps, model, signal, durationOverride,
+   people: async shots => { const crowd = crowdedShots(shots); if (crowd.length) { pin = await ask(crowd); near = pin; } },
+   progress: p => {
+    const title = p.phase !== "frames" ? t(PHASES[p.phase]) : closeLook() ? stepTitle(1, "progress.body") : t("progress.frames"), s = p.sample;
+    showProgress(title, p.fraction * (closeLook() ? BODY : 1), s ? t("progress.detail", { time: formatTime(s.time), people: s.people ?? 0 }) : "");
+    if (!s) return;
+    // The small skeleton follows the chosen person, not whoever comes first.
+    const people = (s.candidates ?? []).map(lms => ({ lms, x: (lms[23].x + lms[24].x) / 2, y: (lms[23].y + lms[24].y) / 2 })), shown = near ? people.sort((a, b) => Math.hypot(a.x - near!.x, a.y - near!.y) - Math.hypot(b.x - near!.x, b.y - near!.y))[0] : people[0];
+    if (shown) { if (near) near = shown; drawMini($<HTMLCanvasElement>("progress-mini"), shown.lms, s.width / Math.max(1, s.height), profile.accent); }
+   } });
   report = makeReport({ ...base, ...data }); source = src;
-  // The athlete tapped before the analysis: follow that person from the start (the samples keep everyone found).
-  const seed = pin ? seedAt(report, pin) : null, missed = !!pin && !seed;
+  let seed = pin ? seedAt(report, pin) : null;
+  // The first stills showed one person only, or the chosen one was lost: ask now, still before the close look.
+  if (!seed && (pin || (!asked && crowdedReport(report)))) {
+   const r = report, list = clearFrames(r, 5).map(i => ({ time: r.samples[i].time, people: r.samples[i].candidates! }));
+   if (list.length) { pin = await ask(await stills(target, list, signal), !!pin); seed = pin ? seedAt(r, pin) : null; }
+  }
   if (seed) report = makeReport({ ...base, ...data, seed });
-  report = await withGuard(report, target, controller.signal);
-  await resume(); renderCurrent();
-  reportReady(missed ? t("pick.notFound") : file && canChoose(report) && !seed ? t("app.severalPeople") : undefined);
+  report = await withGuard(report, target, signal);
+  await resume(); renderCurrent(); reportReady();
  } catch (error) {
   if (error instanceof AnalysisAborted) {
    const partial = error.partial;
    if (partial && partial.samples.length >= 10) { report = makeReport({ ...base, ...partial, interrupted: true }); renderCurrent(); toast(t("app.partialReport")); }
    else toast(t("app.cancelled"));
-  } else fail(error);
+  } else if (signal.aborted) { if (report) renderCurrent(); toast(t(report ? "app.partialReport" : "app.cancelled")); } else fail(error);
  } finally { controller = null; $("progress-section").hidden = true; updateControls(); idle(); void resume(); }
 }
 $("analyze").onclick = () => { if (file) void runAnalysis(file, source === "live" ? "camera" : source); };
@@ -471,9 +465,9 @@ function renderCurrent() {
  updateControls();
 }
 /** The report waits behind the "Report" button (it no longer pushes the video off the screen). */
-function reportReady(note?: string) {
+function reportReady() {
  const b = $("report-button"); b.classList.remove("ready"); void b.offsetWidth; b.classList.add("ready");
- toast(note ?? t("app.reportReady"));
+ toast(t("app.reportReady"));
 }
 $<HTMLInputElement>("attach-input").onchange = async event => {
  const input = event.target as HTMLInputElement, next = input.files?.[0]; input.value = ""; if (!next || !report) return;

@@ -1,11 +1,6 @@
-import type { GuardLook, Report } from "../types.ts";
 import { waitFor } from "../analyzer.ts";
-import { ELBOW_SCORE, guardHeight, guardWrist, headAnchor, inFront, strikesToLook, type Read } from "./verdict.ts";
-/**
- * MediaPipe looks at the whole person and often puts the guarding hand at the waist while the fist is at the face.
- * RTMPose gets only the head and the chest, enlarged, around each clearly seen punch, and finds that hand.
- */
-const W = 192, H = 256, NOSE_Y = 100, SCALES = [1.3, 1.5, 1.7], WINDOW = .05;
+/** RTMPose on enlarged pictures of the upper body: MediaPipe looks at the whole person and loses the hands at the face. */
+const W = 192, H = 256;
 export type Joint = { x: number; y: number; score: number };
 type Arm = { wrist: Joint; elbow: Joint; shoulder: Joint; hip: Joint };
 export class GuardNet {
@@ -57,25 +52,4 @@ export async function withEye<T>(file: File, signal: AbortSignal, work: (eye: Ey
   return await work({ post, crop: async (...view) => (await post(...view)).done });
  } catch (error) { if (signal.aborted) throw new DOMException("Aborted", "AbortError"); throw error; }
  finally { signal.removeEventListener("abort", stop); stop(); video.removeAttribute("src"); video.load(); video.remove(); URL.revokeObjectURL(url); }
-}
-/** Undefined when there is nothing to look at. */
-export async function lookAtGuard(eye: Eye, r: Report, progress: (fraction: number) => void): Promise<GuardLook[] | undefined> {
- const strikes = strikesToLook(r.strikes ?? []); if (!strikes.length) return undefined;
- const out: GuardLook[] = [];
- for (const [n, s] of strikes.entries()) {
-  const reads: Read[] = [], elbows: Read[] = [], elbowSeen: Read[] = [];
-  for (const f of r.samples) {
-   if (Math.abs(f.time - s.time) > WINDOW) continue; const a = headAnchor(f.landmarks, f.width, f.height); if (!a) continue;
-   for (const k of SCALES) {
-    const z = W / (k * a.torso); // screen pixels per frame pixel
-    const q = (await eye.crop(f.time, z, W / 2 - a.x * z, NOSE_Y - a.y * z, f.width, f.height))[s.side === "l" ? "r" : "l"];
-    reads.push({ y: (q.wrist.y - NOSE_Y) / z / a.torso, score: q.wrist.score });
-    elbowSeen.push({ y: 0, score: q.elbow.score });
-    const e = inFront(f.landmarks, f.width, f.height, s.side, { x: a.x + (q.elbow.x - W / 2) / z, y: a.y + (q.elbow.y - NOSE_Y) / z });
-    if (e !== null) elbows.push({ y: e, score: q.elbow.score });
-   }
-  }
-  out.push({ time: s.time, side: s.side, y: guardWrist(reads, elbowSeen), elbow: guardHeight(elbows, ELBOW_SCORE) }); progress((n + 1) / strikes.length);
- }
- return out;
 }

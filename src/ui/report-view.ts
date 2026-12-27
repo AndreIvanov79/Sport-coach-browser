@@ -1,3 +1,4 @@
+import { GUARD_DOWN, GUARD_UP } from "../guard/verdict.ts";
 import type { Finding, Strike, Report, Scalar } from "../types.ts";
 import { t } from "../i18n/index.ts";
 import { profiles } from "../profiles.ts";
@@ -19,7 +20,7 @@ export function findingParams(r: Report, f: Finding): Record<string, string | nu
  if (typeof p.value === "number" && f.code.startsWith("rg_")) p.value = num(p.value, 1);
  return p;
 }
-export const findingTitle = (r: Report, f: Finding) => f.title && !f.code ? f.title : ["guard_drop", "guard_held", "elbow_open", "elbow_closed"].includes(f.code) && f.params?.on ? t("f." + f.code + ".on", { on: t("on." + f.params.on), hand: t((f.code.startsWith("elbow") ? "elbow." : "hand.") + f.params.hand) }) : t("f." + f.code + ".t", findingParams(r, f));
+export const findingTitle = (r: Report, f: Finding) => f.title && !f.code ? f.title : f.code === "guard_low" && f.params?.hand ? t("f.guard_low.on", { hand: t("hand." + f.params.hand) }) : ["guard_drop", "guard_held", "elbow_open", "elbow_closed"].includes(f.code) && f.params?.on ? t("f." + f.code + ".on", { on: t("on." + f.params.on), hand: t((f.code.startsWith("elbow") ? "elbow." : "hand.") + f.params.hand) }) : t("f." + f.code + ".t", findingParams(r, f));
 export const findingDetail = (r: Report, f: Finding) => f.detail && !f.code ? f.detail : t("f." + f.code + ".d", findingParams(r, f));
 function timeChips(f: Finding, enabled: boolean): string {
  const times = (f.times?.length ? f.times : f.time !== undefined ? [f.time] : []).slice(0, 8);
@@ -40,10 +41,15 @@ function findingsPanel(r: Report, video: boolean): string {
   groups.filter(([, list]) => list.length).map(([key, list]) => (key === "quality" ? "<details class=\"quality\"><summary>" + t("report.group." + key) + " · " + list.length + "</summary>" : "<div class=\"finding-group\"><div class=\"group-label\">" + t("report.group." + key) + "</div>") +
    list.map(f => findingHtml(r, f, video)).join("") + (key === "quality" ? "</details>" : "</div>")).join("") + "</section>";
 }
-function scalarRows(list: Scalar[]): string {
+function scalarRows(list: Scalar[], threshold = 0): string {
  const shown = list.filter(s => s.value !== null), hidden = list.filter(s => s.value === null);
- const row = (s: Scalar) => "<div class=\"metric-row\"><span>" + esc(t("s." + s.id)) + "<small>" + esc(t("sd." + s.id)) + "</small></span><span><strong>" + valueWithUnit(s.value, s.unit, s.digits ?? 1) + "</strong>" + (s.reason ? "<small>" + esc(t("reason." + s.reason)) + "</small>" : "") + "</span></div>";
+ const row = (s: Scalar) => "<div class=\"metric-row\"><span>" + esc(t("s." + s.id)) + "<small>" + esc(t("sd." + s.id)) + "</small></span><span><strong>" + valueWithUnit(s.value, s.unit, s.digits ?? 1) + "</strong>" + (s.reason ? "<small>" + esc(s.reason === "feet" && threshold > .7 ? t("reason.strict", { value: Math.round(threshold * 100) }) : t("reason." + s.reason)) + "</small>" : "") + "</span></div>";
  return shown.map(row).join("") + (hidden.length ? "<details class=\"unassessed\"><summary>" + t("report.notAssessable", { count: hidden.length }) + "</summary>" + hidden.map(row).join("") + "</details>" : "");
+}
+/** The other hand at the punch in a word: the coach reads "dropped", not "-0.61 of the torso". */
+function guardWord(r: Report, s: Strike): string {
+ if (s.guard === null) return "none"; const [up, down] = r.guardLooks ? [GUARD_UP, GUARD_DOWN] : [.25, .3];
+ return s.guard >= -up ? "up" : s.guard < -down ? "down" : "mid";
 }
 /** "Jab", "cross", "uppercut"… From the side a straight punch and a hook look the same; the note under the title says so. */
 function strikeName(s: Strike): string {
@@ -57,7 +63,7 @@ function detailTable(r: Report, video: boolean): string {
   r.reps.map(x => "<tr><td>" + x.index + "</td><td>" + tl(x.peak) + "</td><td>" + sec(x.duration) + "</td><td>" + [x.toward, x.pause, x.away].map(v => num(v, 2)).join(" / ") + "</td><td>" + deg(x.driverMin) + "–" + deg(x.driverMax) + "</td><td>" + deg(x.asymmetry) + "</td><td>" + valueWithUnit(x.hipSag, "torso", 2) + "</td><td>" + deg(x.elbowMin) + "–" + deg(x.elbowMax) + "</td></tr>").join("") + "</tbody></table></div></section>";
  const clear = r.strikes?.filter(x => x.clear) ?? [];
  if (clear.length) return "<section class=\"panel table-panel\"><div class=\"section-heading\"><h3>" + t("report.strikes") + "</h3><span class=\"mini muted\">" + t("report.strikesNote") + "</span></div><div class=\"scroll\"><table><thead><tr><th>" + t("col.time") + "</th><th>" + t("col.limb") + "</th><th>" + t("col.punch") + "</th><th>" + t("col.extension") + "</th><th>" + t("col.speed") + "</th><th>" + t("col.guard") + "</th><th>" + t("col.rotation") + "</th><th>" + t("col.standing") + "</th></tr></thead><tbody>" +
-  clear.map(x => "<tr><td>" + tl(x.time) + "</td><td>" + t("side." + x.side) + " · " + t("limb." + x.limb) + "</td><td>" + strikeName(x) + "</td><td>" + deg(x.extension) + "</td><td>" + valueWithUnit(x.velocity, "dps", 0) + "</td><td class=\"" + (x.guard !== null && x.guard < -.3 ? "low" : "") + "\">" + valueWithUnit(x.guard, "torso", 2) + "</td><td>" + deg(x.rotation) + "</td><td>" + deg(x.standingKnee) + "</td></tr>").join("") + "</tbody></table></div></section>";
+  clear.map(x => "<tr><td>" + tl(x.time) + "</td><td>" + t("side." + x.side) + " · " + t("limb." + x.limb) + "</td><td>" + strikeName(x) + "</td><td>" + deg(x.extension) + "</td><td>" + valueWithUnit(x.velocity, "dps", 0) + "</td><td class=\"" + (guardWord(r, x) === "down" ? "low" : "") + "\">" + (x.limb === "arm" ? t("guard." + guardWord(r, x)) : "—") + "</td><td>" + deg(x.rotation) + "</td><td>" + deg(x.standingKnee) + "</td></tr>").join("") + "</tbody></table></div></section>";
  if (r.rg?.events.length) return "<section class=\"panel table-panel\"><div class=\"section-heading\"><h3>" + t("report.events") + "</h3><span class=\"mini muted\">" + t("report.eventsNote") + "</span></div><div class=\"scroll\"><table><thead><tr><th>#</th><th>" + t("col.time") + "</th><th>" + t("col.action") + "</th><th>" + t("col.element") + "</th><th>FIG</th><th>" + t("col.shape") + "</th><th>" + t("col.holdTurns") + "</th><th>" + t("col.deductions") + "</th></tr></thead><tbody>" +
   r.rg.events.map(e => "<tr><td>" + e.id + "</td><td>" + tl(e.peak) + "</td><td>" + t("rg.action." + e.action) + "</td><td>" + esc(e.element ? t("rg.el." + e.element) : "—") + "</td><td>" + (e.family ? esc(e.family) + " · " + num(e.baseValue, 1) : "—") + "</td><td>" +
    [["split_deg", "split"], ["free_leg_lift_deg", "lift"], ["trunk_lean_deg", "lean"]].map(([k, l]) => t("abbr." + l) + " " + deg(e.props[k] ?? null)).join(" · ") + "</td><td>" + (e.hold !== null ? sec(e.hold) + (e.holdBounded ? "" : "*") : e.turns ? num(e.turns, 1) + " " + t("u.turns") : "—") + "</td><td>" +
@@ -85,8 +91,8 @@ function summaryCards(r: Report): string {
  } else if (r.sport === "boxing") {
   const d = r.scalars.find(x => x.id === "guardDrops");
   cards.push(card(t("s.guardDrops"), valueWithUnit(d?.value ?? null, "pct", 0), "", t(d?.value == null ? "reason." + (d?.reason ?? "few") : "sd.guardDrops")));
-  const g = r.scalars.find(x => x.id === "guardAtStrike");
-  cards.push(card(t("sum.guard"), valueWithUnit(g?.value ?? null, "torso", 2), "", t("sum.guardNote")));
+  const g = r.scalars.find(x => x.id === "handsLow");
+  cards.push(card(t("s.handsLow"), valueWithUnit(g?.value ?? null, "pct", 0), "", t(g?.value == null ? "reason.hidden" : "sd.handsLow")));
  } else if (r.rg) {
   cards.push(card(t("sum.elements"), String(r.rg.events.length), "", t("sum.elementsNote")));
   cards.push(card(t("sum.dEstimate"), num(r.rg.score.d.value, 1), "", t("sum.dNote")));
@@ -101,20 +107,20 @@ function exercisePanel(r: Report): string {
 export function renderReport(el: HTMLElement, r: Report, hooks: ReportHooks): { playhead: (time: number) => void } {
  const p = profiles[r.sport], video = hooks.hasVideo(), times = r.samples.map(s => s.time);
  const movement = t("ex." + r.sport + "." + r.exercise);
- const metricRows = r.metrics.filter(m => p.tableMetrics.includes(m.id)).map(m => {
+ const metricRows = r.metrics.filter(m => p.tableMetrics.includes(m.id) && m.value !== null).map(m => {
   const d = m.unit === "deg" ? 0 : 2;
   return "<div class=\"metric-row\"><span>" + esc(t("m." + m.id)) + "</span><span><strong>" + valueWithUnit(m.value, m.unit, d) + "</strong><small>" + (m.min === null ? t("report.noData") : valueWithUnit(m.min, m.unit, d) + " – " + valueWithUnit(m.max, m.unit, d)) + "</small></span><span class=\"" + (m.coverage < .6 ? "low" : "") + "\">" + Math.round(m.coverage * 100) + "%</span></div>";
  }).join("");
  el.innerHTML =
   "<div class=\"report-heading\"><div><div class=\"eyebrow\">" + t(r.interrupted ? "report.partial" : "report.done") + "</div><h2>" + t("report.title") + "</h2><p class=\"muted\">" + esc(r.fileName) + " · " + esc(movement) + " · " + formatTime(r.duration) + " · " + t("report.frames", { count: r.samples.length }) + "</p></div><div class=\"report-actions\">" +
   "<button class=\"small-button\" id=\"save-report\">" + icon("history", 16) + " " + t("app.save") + "</button><button class=\"small-button\" id=\"export-json\">JSON</button><button class=\"small-button\" id=\"export-csv\">CSV</button><button class=\"small-button\" id=\"print-report\">" + t("app.print") + "</button>" +
-  (hooks.pickAthlete ? "<button class=\"small-button\" id=\"pick-athlete\">" + icon("user", 16) + " " + t("app.pickAthlete") + "</button>" : "") +
+  (hooks.pickAthlete ? "<button class=\"small-button\" id=\"pick-athlete\">" + icon("user", 16) + " " + t("ctl.athlete") + "</button>" : "") +
   (!video ? "<button class=\"small-button\" id=\"attach-video\">" + icon("attach", 16) + " " + t("app.attach") + "</button>" : "") +
   (hooks.reanalyze ? "<button class=\"small-button\" id=\"reanalyze\">" + icon("refresh", 16) + " " + t("app.reanalyze") + "</button>" : "") + "</div></div>" +
   summaryCards(r) +
   "<div class=\"notice\">" + icon("help", 19) + "<p>" + esc(t("sport." + r.sport + ".scope")) + " " + t("report.scopeTail", { pct: Math.round(r.threshold * 100) }) + "</p></div>" +
   rgScorePanel(r) +
-  "<div class=\"report-grid\">" + findingsPanel(r, video) + "<section class=\"panel\"><div class=\"section-heading\"><h3>" + t("report.technique") + "</h3><span class=\"mini muted\">" + t("report.techniqueNote") + "</span></div><div class=\"metrics-table\">" + scalarRows(r.scalars) + "</div></section></div>" +
+  "<div class=\"report-grid\">" + findingsPanel(r, video) + "<section class=\"panel\"><div class=\"section-heading\"><h3>" + t("report.technique") + "</h3><span class=\"mini muted\">" + t("report.techniqueNote") + "</span></div><div class=\"metrics-table\">" + scalarRows(r.scalars, r.threshold) + "</div></section></div>" +
   detailTable(r, video) +
   "<section class=\"panel graph-panel\"><div class=\"section-heading\"><h3>" + t("report.chart") + "</h3><select id=\"chart-metric\" aria-label=\"" + t("report.chart") + "\">" + r.metrics.map(m => "<option value=\"" + m.id + "\"" + (m.id === r.driver ? " selected" : "") + ">" + esc(t("m." + m.id)) + "</option>").join("") + "</select></div><p class=\"mini muted\" id=\"chart-description\"></p><div class=\"chart-wrap\" id=\"chart\"></div><p class=\"mini muted\">" + t("report.chartNote") + "</p></section>" +
   "<section class=\"panel\"><div class=\"section-heading\"><h3>" + t("report.metrics") + "</h3><span class=\"mini muted\">" + t("report.metricsNote") + "</span></div><div class=\"metrics-table\"><div class=\"metric-row table-head\"><span>" + t("col.metric") + "</span><span>" + t("col.value") + "</span><span>" + t("col.coverage") + "</span></div>" + metricRows + "</div></section>" +

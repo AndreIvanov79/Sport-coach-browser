@@ -26,7 +26,7 @@ const results = [], external = [];
 const inMenu = async (page, run) => { await page.click("#menu"); await page.waitForSelector("#drawer.open"); await run(); await page.click("#menu-close"); };
 for (const c of cases) {
  const context = await browser.newContext({ viewport: { width: 1360, height: 900 }, locale: c.lang ?? "ru-RU" });
- const page = await context.newPage(), errors = [];
+ const page = await context.newPage(), errors = []; await page.addInitScript(() => { setInterval(() => document.querySelector("#who:not([hidden]) #who-skip")?.click(), 200) });
  page.on("pageerror", e => errors.push(String(e))); page.on("console", m => { if (m.type() === "error" && !/^(INFO|W\d+|I\d+):|XNNPACK|TensorFlow Lite/.test(m.text())) errors.push(m.text()); });
  page.on("request", r => { if (!r.url().startsWith(origin) && !r.url().startsWith("blob:") && !r.url().startsWith("data:")) external.push(r.url()); });
  await page.goto(origin + "/" + c.sport + "/pwa/?e2e" + (process.env.E2E_CPU ? "&cpu" : ""));

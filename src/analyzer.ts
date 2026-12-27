@@ -1,7 +1,8 @@
 import type { ModelInfo, Sample } from "./types.ts";
 import { EngineError, PoseEngine } from "./engine.ts";
 import { lookPixels, sampleLooks } from "./core/appearance.ts";
-export type Progress = { phase: "open" | "model" | "frames"; fraction: number; sample?: Sample };
+import type { Shot } from "./ui/who.ts";
+export type Progress = { phase: "open" | "model" | "people" | "frames"; fraction: number; sample?: Sample };
 export type AnalysisResult = { samples: Sample[]; duration: number; elapsedMs: number; decode: string; delegate: string; interrupted: boolean; processedDuration: number };
 export class AnalysisAborted extends Error { constructor(public partial: AnalysisResult | null) { super("aborted"); this.name = "AbortError"; } }
 const abortError = () => new DOMException("Aborted", "AbortError");
@@ -47,7 +48,18 @@ async function seekTo(video: HTMLVideoElement, target: number, draw: () => void,
  if (Math.abs(video.currentTime - target) > 1e-4) { const sought = waitFor(video, "seeked", signal); video.currentTime = target; await sought; }
  draw(); return target;
 }
-export async function analyzeVideo(file: File, options: { fps: number; signal: AbortSignal; model: ModelInfo; durationOverride?: number; decode?: "auto" | "seek"; /** Time of each pose detection, ms (test page). */ timing?: (ms: number) => void; progress: (p: Progress) => void }): Promise<AnalysisResult> {
+const PROBES = 8;
+/** Stills of the given moments with people that are already known (no detection). */
+export async function stills(file: File, moments: { time: number; people: Shot["people"] }[], signal: AbortSignal): Promise<Shot[]> {
+ const video = document.createElement("video"), url = URL.createObjectURL(file), out: Shot[] = []; video.muted = true; video.playsInline = true; video.preload = "auto";
+ try {
+  const loaded = waitFor(video, "loadeddata", signal); video.src = url; await loaded;
+  const k = Math.min(1, 960 / Math.max(video.videoWidth, video.videoHeight));
+  for (const m of moments) { const image = document.createElement("canvas"); image.width = Math.round(video.videoWidth * k); image.height = Math.round(video.videoHeight * k); await seekTo(video, m.time, () => image.getContext("2d")!.drawImage(video, 0, 0, image.width, image.height), signal); out.push({ ...m, image }); }
+  return out;
+ } finally { video.removeAttribute("src"); video.load(); URL.revokeObjectURL(url); }
+}
+export async function analyzeVideo(file: File, options: { fps: number; signal: AbortSignal; model: ModelInfo; durationOverride?: number; decode?: "auto" | "seek"; /** Time of each pose detection, ms (test page). */ timing?: (ms: number) => void; progress: (p: Progress) => void; /** Gets a few stills with the people in them before the long part; the analysis waits for it. */ people?: (shots: Shot[]) => Promise<void> }): Promise<AnalysisResult> {
  const started = performance.now(), url = URL.createObjectURL(file), host = document.createElement("div");
  // Kept in the document (tiny, transparent) so browsers present frames and fire requestVideoFrameCallback.
  host.style.cssText = "position:fixed;right:0;bottom:0;width:2px;height:2px;overflow:hidden;opacity:.01;pointer-events:none;z-index:-1";
@@ -92,6 +104,18 @@ export async function analyzeVideo(file: File, options: { fps: number; signal: A
   const draw = () => ctx.drawImage(video, 0, 0, canvas.width, canvas.height), lookCanvas = document.createElement("canvas");
   let mode: "playback" | "seek" = "requestVideoFrameCallback" in HTMLVideoElement.prototype && options.decode !== "seek" ? "playback" : "seek";
   rate = options.fps <= 10 ? 3 : options.fps <= 15 ? 2 : 1; video.playbackRate = rate;
+  if (options.people) {
+   const shots: Shot[] = [];
+   for (let n = 0; n < PROBES; n++) {
+    if (options.signal.aborted) throw abortError();
+    options.progress({ phase: "people", fraction: 0 });
+    const time = await seekTo(video, duration * (n + .5) / PROBES, draw, options.signal), image = document.createElement("canvas"); image.width = canvas.width; image.height = canvas.height; image.getContext("2d")!.drawImage(canvas, 0, 0);
+    shots.push({ time, image, people: await engine.detect(await createImageBitmap(canvas), 0) });
+   }
+   await options.people(shots);
+   if (options.signal.aborted) throw abortError();
+   await seekTo(video, 0, () => undefined, options.signal);
+  }
   const count = Math.ceil(duration * options.fps);
   for (let index = 0; index < count; index++) {
    if (options.signal.aborted) throw abortError();

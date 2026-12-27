@@ -63,7 +63,7 @@ const only = arg("only"); // "computer" or "phone" to rerun one part
 if (only !== "phone") {
  const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 }, locale: "ru-RU", acceptDownloads: true });
  await ctx.route("https://web.telegram.org/**", telegram); await ctx.route("https://t.me/**", telegram);
- const page = await ctx.newPage(), warnings = [];
+ const page = await ctx.newPage(), warnings = []; await page.addInitScript(() => { setInterval(() => document.querySelector("#who:not([hidden]) #who-skip")?.click(), 200) });
  page.on("pageerror", e => warnings.push(String(e)));
  await page.goto(origin + "/boxing/pwa/?e2e&cpu#coach=1&a=Ab12Cd34&n=" + encodeURIComponent("Тест Тестов") + "&ret=coach_desk_lite_bot");
  await page.evaluate(() => localStorage.setItem("sport-coach-lang", "ru")); await page.reload();
@@ -115,7 +115,7 @@ if (only !== "phone") {
 if (only !== "computer") {
  const ctx = await browser.newContext({ ...devices["Pixel 7"], locale: "en-US" });
  await ctx.route("https://t.me/**", telegram);
- const page = await ctx.newPage();
+ const page = await ctx.newPage(); await page.addInitScript(() => { setInterval(() => document.querySelector("#who:not([hidden]) #who-skip")?.click(), 200) });
  await page.goto(origin + "/rg/pwa/?e2e&cpu#coach=1&ret=coach_desk_lite_bot");
  await page.evaluate(() => localStorage.setItem("sport-coach-lang", "en")); await page.reload();
  assert.match(await page.textContent("#coach-host"), /My progress/);

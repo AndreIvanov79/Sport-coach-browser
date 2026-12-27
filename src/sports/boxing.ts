@@ -7,13 +7,17 @@ import { wrap180 } from "../core/geometry.ts";
 import { consistentStrength, rank, scalar, systematicFault } from "../core/findings.ts";
 import { metricById, pairOf, span, windowValues } from "./common.ts";
 import { fitnessScalars } from "./fitness.ts";
-import { ELBOW_CLOSED, ELBOW_OPEN, elbowFrom, guardFrom } from "../guard/verdict.ts";
+import { ELBOW_CLOSED, ELBOW_OPEN, elbowFrom, GUARD_DOWN, GUARD_UP, guardFrom, HAND_LOW } from "../guard/verdict.ts";
 import type { HookLook } from "../types.ts";
 import { armTrack, combinations, isClear, leadSide, punchEvents, punchKind, type PunchEv } from "./punches.ts";
 // Port of qwen36 boxing_metrics / boxing_findings thresholds (coach heuristics, not a rulebook).
-const GUARD_DROP = -.30, GUARD_OK = -.25, STRAIGHT_LEG = 168, STRONG_ROT = 60, FAST_PUNCH = 400, FULL_EXT = 150, STANCE_NARROW = .8, STANCE_WIDE = 2;
+/** Wrist from the nose, without the close look; with it the knuckles are measured (guard/verdict.ts). */
+const WRIST_DROP = -.30, WRIST_OK = -.25;
+const STRAIGHT_LEG = 168, STRONG_ROT = 60, FAST_PUNCH = 400, FULL_EXT = 150, STANCE_NARROW = .8, STANCE_WIDE = 2;
 // Conclusions need this many clearly seen strikes; a percentage for progress needs more.
 const MIN_CLEAR = 3, MIN_FOR_SHARE = 5, MAX_MOMENTS = 3;
+// Hands between the punches: looked at five times a second; at least 2.4 s of a hand, low in a third of them.
+const MIN_HANDS = 12, HANDS_LOW = .3, HANDS_KEPT = .1;
 // 24-25 fps sources (common for phones and broadcast) still resolve a strike extension over 3+ frames.
 const MAX_ROT = 300, MIN_VELOCITY_FPS = 20;
 type Ev = { peak: number; start: number };
@@ -132,13 +136,13 @@ export function analyzeBoxing(c: SportContext): SportResult {
   return { code, tone: "good", kind: "strength", count: g.hits.length, total: g.seen.length, times: g.hits.slice(0, MAX_MOMENTS).map(h => h.time), time: g.hits[0].time, params: { on: g.k.split(".")[0], hand: g.k.endsWith(".l") ? "r" : "l" } };
  };
  // Arms swing during a kick, so the guard is judged at punches only.
- const guarded = arm.filter(s => s.guard !== null);
+ const guarded = arm.filter(s => s.guard !== null), GUARD_DROP = c.guardLooks ? -GUARD_DOWN : WRIST_DROP, GUARD_OK = c.guardLooks ? -GUARD_UP : WRIST_OK;
  if (guarded.length >= MIN_CLEAR) {
   findings.push(byPunch("guard_drop", 3, guarded, s => s.guard, v => v < GUARD_DROP) ?? heldOn("guard_held", guarded, s => s.guard, v => v >= GUARD_OK));
  } else {
   // Side view: the body hides the other hand, so nothing is said about the guard at the punch.
   if (arm.length >= MIN_CLEAR) findings.push({ code: "guard_unseen", tone: "info", kind: "info" });
-  const g = metricById(c.metrics, "guard"), obs = g ? g.series : [];
+  const g = c.handLooks ? undefined : metricById(c.metrics, "guard"), obs = g ? g.series : [];
   const vals = obs.filter((v): v is number => v !== null);
   if (arm.length < MIN_CLEAR && g && g.value !== null && vals.length >= .6 * times.length) {
    const low = vals.filter(v => v < GUARD_DROP).length / vals.length;
@@ -147,6 +151,14 @@ export function analyzeBoxing(c: SportContext): SportResult {
    else if (low <= .1) findings.push({ code: "guard_kept", tone: "good", kind: "strength", count: 1, total: 1 });
   }
  }
+ // Between the punches the same rule holds for both hands: the fist belongs at the face.
+ const hands = (["l", "r"] as const).map(hand => { const seen = (c.handLooks ?? []).filter(h => h[hand] !== null).map(h => ({ time: h.time, y: h[hand]! })), low = seen.filter(h => h.y >= HAND_LOW); return { hand, seen, low, share: seen.length ? low.length / seen.length : 0 }; })
+  .filter(h => h.seen.length >= MIN_HANDS).sort((x, y) => y.share - x.share), lowest = hands[0];
+ if (lowest && lowest.share >= HANDS_LOW) {
+  const times: number[] = []; for (const h of [...lowest.low].sort((x, y) => y.y - x.y)) if (times.length < MAX_MOMENTS && times.every(q => Math.abs(q - h.time) > 1)) times.push(h.time);
+  times.sort((x, y) => x - y);
+  findings.push({ code: "guard_low", tone: "attention", kind: "fault", severity: 3, count: 1, total: 1, times, time: times[0], params: { hand: lowest.hand, share: Math.round(100 * lowest.share) } });
+ } else if (hands.length === 2 && lowest.share <= HANDS_KEPT) findings.push({ code: "guard_kept", tone: "good", kind: "strength", count: 1, total: 1, params: { hand: "l" } });
  // The elbow of the guarding arm must cover the belly from uppercuts to the body.
  const elbows = arm.filter(s => s.elbow !== null && s.elbow !== undefined);
  if (elbows.length >= MIN_CLEAR) findings.push(byPunch("elbow_open", 2, elbows, s => s.elbow!, v => v <= ELBOW_OPEN) ?? heldOn("elbow_closed", elbows, s => s.elbow!, v => v >= ELBOW_CLOSED));
@@ -170,13 +182,13 @@ export function analyzeBoxing(c: SportContext): SportResult {
  if (fps && fps < MIN_VELOCITY_FPS && arm.length) findings.push({ code: "speed_needs_30fps", tone: "info", kind: "quality" });
  const med = (list: Strike[], pick: (s: Strike) => number | null) => { const v = list.map(pick).filter((x): x is number => x !== null); return v.length ? median(v) : null; };
  const best = (list: Strike[], pick: (s: Strike) => number | null) => { const v = list.map(pick).filter((x): x is number => x !== null); return v.length ? Math.max(...v) : null; };
- const g = metricById(c.metrics, "guard");
  const scalars: Scalar[] = [
   // Share of clearly seen strikes with the other hand below the chin: comparable between videos, unlike a count.
   scalar("guardDrops", guarded.length >= MIN_FOR_SHARE ? 100 * guarded.filter(s => s.guard! < GUARD_DROP).length / guarded.length : null, "pct", 0, guarded.length >= MIN_FOR_SHARE ? {} : { reason: clear.length >= MIN_FOR_SHARE ? "hidden" : "few" }),
-  scalar("guardAtStrike", guarded.length >= MIN_CLEAR ? med(guarded, s => s.guard) : null, "torso", 2), scalar("elbowOpen", elbows.length >= MIN_FOR_SHARE ? 100 * elbows.filter(s => s.elbow! <= ELBOW_OPEN).length / elbows.length : null, "pct", 0, elbows.length >= MIN_FOR_SHARE ? {} : { reason: clear.length >= MIN_FOR_SHARE ? "hidden" : "few" }), scalar("guardMedian", g?.value ?? null, "torso", 2), scalar("guardWorst", g?.min ?? null, "torso", 2),
+  scalar("elbowOpen", elbows.length >= MIN_FOR_SHARE ? 100 * elbows.filter(s => s.elbow! <= ELBOW_OPEN).length / elbows.length : null, "pct", 0, elbows.length >= MIN_FOR_SHARE ? {} : { reason: clear.length >= MIN_FOR_SHARE ? "hidden" : "few" }),
+  scalar("handsLow", lowest ? 100 * lowest.share : null, "pct", 0, lowest ? {} : { reason: "hidden" }),
   scalar("extension", med(arm, s => s.extension), "deg", 0), scalar("punchSpeed", best(arm, s => s.velocity), "dps", 0, fps && fps < MIN_VELOCITY_FPS ? { reason: "fps" } : {}),
-  scalar("rotationBest", best(clear, s => s.rotation), "deg", 0), scalar("stanceWidth", stance, "ratio", 2), scalar("headMovement", headMove, "torso", 2)
+  scalar("rotationBest", best(clear, s => s.rotation), "deg", 0), scalar("stanceWidth", stance, "ratio", 2, stance === null ? { reason: "feet" } : {}), scalar("headMovement", headMove, "torso", 2)
  ];
  const cycles: Cycle[] = strikes.map(s => ({ start: Math.max(0, s.time - .25), peak: s.time, end: s.time + .1, side: s.side }));
  return { scalars, findings: rank(findings), cycles, driver: null, strikes };

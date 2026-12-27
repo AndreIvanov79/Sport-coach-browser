@@ -103,7 +103,7 @@ for (const sport of sports) {
  // One analysis per sport; desktop shots are taken at CSS size (1280×800), phone shots at 3× (1080×1920).
  const context = await browser.newContext({ viewport: LAYOUTS.desktop.viewport, deviceScaleFactor: 3, locale: "en-US" });
  await context.addInitScript(css => { addEventListener("DOMContentLoaded", () => { const s = document.createElement("style"); s.textContent = css; document.head.append(s); }); }, STORE_CSS);
- const page = await context.newPage();
+ const page = await context.newPage(); await page.addInitScript(() => { setInterval(() => document.querySelector("#who:not([hidden]) #who-skip")?.click(), 200) });
  await page.goto(origin + "/" + sport + "/pwa/?e2e" + (process.argv.includes("--cpu") ? "&cpu" : ""));
  await page.waitForSelector("#offline-status i.ok", { timeout: 60000 }).catch(() => {});
  const count = {};
