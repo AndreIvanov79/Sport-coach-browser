@@ -19,6 +19,7 @@ import { canChoose, clearFrames, currentCandidate, seedAt, type Pin } from "./ui
 import { askWho, crowdedReport, crowdedShots, type Shot } from "./ui/who.ts";
 import { personGeometry } from "./core/track.ts";
 import { keepAwake } from "./ui/awake.ts";
+import { createJump } from "./ui/jump.ts";
 import { idle, refreshPwaTexts, setupPwa } from "./ui/pwa.ts";
 import { bindFullscreen } from "./ui/fullscreen.ts";
 import { watchFrozenFrames } from "./ui/stall.ts";
@@ -75,7 +76,7 @@ app.innerHTML = `
 </header>
 <div class="drawer-backdrop" id="drawer-backdrop" hidden></div>
 <nav class="drawer" id="drawer" data-i18n-aria="menu.title" inert>
- <div class="drawer-head"><img class="brand-icon" src="./icons/icon-192.png" alt=""><div><b data-i18n="sport.${profile.id}.name"></b><small data-i18n="app.tagline"></small></div><button class="appbar-icon" id="menu-close" type="button" data-i18n-aria="menu.close">${icon("close", 20)}</button></div>
+ <div class="drawer-head"><img class="brand-icon" src="./icons/icon-192.png" alt=""><div><b data-i18n="sport.${profile.id}.name"></b><small data-i18n="${profile.id === "boxing" ? "sport.boxing.tag" : "app.tagline"}"></small></div><button class="appbar-icon" id="menu-close" type="button" data-i18n-aria="menu.close">${icon("close", 20)}</button></div>
  <div class="drawer-body">
   <section class="drawer-group"><h3 data-i18n="menu.source"></h3>
    <button class="drawer-item" id="menu-file" type="button">${icon("upload", 18)}<span data-i18n="app.uploadFile"></span></button>
@@ -242,6 +243,7 @@ player.addEventListener("error", () => {
 player.addEventListener("loadeddata", () => { playerRetries = 0; });
 /** Frees the player's decoder for the analysis (phones have few) and shows its last frame meanwhile; the returned
  *  function brings the video back at the same position. */
+let restored: Promise<void> = Promise.resolve();
 function suspendPlayer(): () => Promise<void> {
  const src = player.getAttribute("src"), at = player.currentTime;
  if (!src) return async () => undefined;
@@ -251,15 +253,15 @@ function suspendPlayer(): () => Promise<void> {
   if (c.width && c.height && player.readyState >= 2) { c.getContext("2d")?.drawImage(player, 0, 0, c.width, c.height); player.poster = c.toDataURL("image/jpeg", .85); }
  } catch { /* no snapshot: the player is simply empty during the analysis */ }
  player.removeAttribute("src"); player.load();
- let done = false;
- return async () => {
-  if (done) return; done = true;
+ let back: Promise<void> | null = null;
+ const bring = async () => {
   if (objectUrl !== src || player.getAttribute("src")) return; // another file was chosen meanwhile
   const ready = new Promise<void>(resolve => { const end = () => resolve(); player.addEventListener("loadeddata", end, { once: true }); player.addEventListener("error", end, { once: true }); setTimeout(end, 5000); });
   player.src = src; player.load(); await ready;
   if (at > 0) player.currentTime = at;
   player.removeAttribute("poster");
  };
+ return () => restored = back ??= bring();
 }
 // When the browser stops presenting the player's frames, say so instead of a silently flickering picture.
 let stallNoted = "";
@@ -372,7 +374,9 @@ document.addEventListener("keydown", event => {
  if (view !== "analysis" || !report || !file || /INPUT|SELECT|TEXTAREA/.test(target.tagName) || document.querySelector("dialog[open]")) return;
  if (event.key === "ArrowLeft" || event.key === "ArrowRight") { event.preventDefault(); step(event.key === "ArrowRight" ? 1 : -1); }
 });
-function seek(time: number) { if (!file) return; show("analysis"); player.pause(); player.currentTime = time; }
+/** A moment from the report: the video plays from just before it. A place chosen on the chart is only shown. */
+const LEAD = .5, jump = createJump(player, () => toast(t("app.videoStuck")));
+function seek(time: number, play = false) { if (!file) return; show("analysis"); void jump(play ? time - LEAD : time, play, restored); }
 const PHASES: Record<string, string> = { open: "progress.open", model: "progress.model", people: "who.look" };
 /** One bar for the whole wait: BODY of it is the body pass, the rest the close look (boxing). */
 const BODY = .6, closeLook = () => profile.id === "boxing" && guardAvailable();

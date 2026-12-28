@@ -9,7 +9,7 @@ import { median, median3 } from "../core/stats.ts";
  * "bent, then straight, then bent" never sees its start. Here a hidden arm counts as an arm at guard: it is enough that the
  * hand shows up out there quickly and then comes back or hides again. Only observed points are used, never guessed ones.
  */
-export type PunchEv = { peak: number; start: number; end: number; side: "l" | "r"; /** Decided from the whole swing; null = looks like a hook, not sure. */ shape?: "hook" | "elbow" | null };
+export type PunchEv = { peak: number; start: number; end: number; side: "l" | "r"; /** Decided from the whole swing; null = looks like a hook, not sure. */ shape?: "hook" | "elbow" | "backfist" | null };
 export type ArmTrack = { reach: (number | null)[]; dx: (number | null)[]; dy: (number | null)[]; elbow: (number | null)[]; lift: (number | null)[] };
 /** Hand reach (torso lengths). A guard hand sits at .2–.5, a straight punch from the side at .6–1.05. */
 const MIN_REACH = .5, MIN_RISE = .2, BACK = .14, OPEN_ELBOW = 105;
@@ -77,7 +77,7 @@ export function isClear(b: Body, a: ArmTrack, e: PunchEv): boolean {
  return seen >= 3 && seen >= .8 * total && (a.reach[e.peak] ?? 0) >= .55 && punchKind(a, e) !== null;
 }
 /** What the image can honestly tell. The hook comes only from the close look at the arms (hooks.ts). */
-export type PunchKind = "straight" | "hook" | "uppercut" | "elbow";
+export type PunchKind = "straight" | "hook" | "uppercut" | "elbow" | "backfist";
 export function punchKind(a: ArmTrack, e: PunchEv): PunchKind | null {
  if (e.shape !== undefined) return e.shape;
  const around = (v: (number | null)[]) => { const q = v.slice(Math.max(e.start, e.peak - 1), Math.min(e.end, e.peak + 1) + 1).filter((x): x is number => x !== null); return q.length ? median(q) : null; };

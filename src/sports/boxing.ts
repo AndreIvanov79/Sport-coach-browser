@@ -64,7 +64,7 @@ export function armPunches(b: Body, side: "l" | "r", elbow: (number | null)[], f
  for (const h of hooks) if (h.side === side) {
   const near = (p: PunchEv) => Math.abs(b.times[p.peak] - h.time), same = found.filter(p => near(p) <= .25);
   // Facing the camera the forearm points at it and every angle looks sharp.
-  const strike = h.elbow ? "elbow" : h.hook && (front || !h.sharp) ? "hook" : null;
+  const strike = h.backfist ? "backfist" : h.elbow ? "elbow" : h.hook && (front || !h.sharp) ? "hook" : null;
   if (strike) {
    const at = b.times.reduce((m, x, i) => Math.abs(x - h.time) < Math.abs(b.times[m] - h.time) ? i : m, 0); if (Math.abs(b.times[at] - h.time) > .2) continue;
    for (const p of same) found.splice(found.indexOf(p), 1);

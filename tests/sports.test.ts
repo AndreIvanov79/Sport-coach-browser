@@ -7,7 +7,7 @@ import { parseEmbed } from "../src/handoff/embed.ts";
 import { trimEdges, workingSet } from "../src/core/reps.ts";
 import { evaluate, metricsOnly, steadiness } from "../src/sports/fitness.ts";
 import { combinations } from "../src/sports/punches.ts";
-import { findHooks, findTurnedElbows, type ArmFrame } from "../src/sports/hooks.ts";
+import { findHooks, findBackStrikes, type ArmFrame } from "../src/sports/hooks.ts";
 import { KEY_FIGURES, isKey, keyScalars, verdict } from "../src/core/keys.ts";
 import { en } from "../src/i18n/en.ts";
 import { ru } from "../src/i18n/ru.ts";
@@ -187,11 +187,16 @@ test("a strike with the elbow by the rules of the coach: at the jaw, the fist at
  assert.ok(!strike([44, -4], [34, -40]).some(x => x.elbow), "an uppercut or a guard: the fist at the face, the elbow below the jaw");
  assert.ok(!strike([44, -18], [40, -52]).some(x => x.elbow), "the fist at the face is no elbow strike even with the elbow up"); assert.ok(!strike([48, 0], [98, 0]).some(x => x.elbow), "a straight arm");
 });
-test("a strike with the elbow with a turn: the shoulders change places and come back, the elbow at the jaw", () => {
- const film = (elbowY: number, back: number) => Array.from({ length: 60 }, (_, i) => { const t = i / 20, turned = t >= 1.2 && t <= 1.2 + back, w = turned ? -26 : 26, l: any[] = Array.from({ length: 33 }, () => ({ x: .5, y: .5, visibility: 1 }));
-  const put = (k: number, x: number, y: number) => { l[k] = { x: x / 400, y: y / 400, visibility: 1 }; }; put(0, 200, 65); put(9, 203, 75); put(10, 197, 75); put(11, 200 + w, 100); put(12, 200 - w, 100); put(23, 200 + w / 2, 200); put(24, 200 - w / 2, 200); put(13, 200 + w, 145); put(15, 200 + w, 105);
-  if (turned) { put(14, 265, elbowY); put(16, 235, 95); } else { put(14, 200 - w, 145); put(16, 200 - w, 105); } return { time: t, width: 400, height: 400, landmarks: l } as any; });
- assert.deepEqual(findTurnedElbows(film(86, .4)).map(e => e.side), ["r"]); assert.equal(findTurnedElbows(film(140, .4)).length, 0, "the elbow stays down"); assert.equal(findTurnedElbows(film(86, 1.5)).length, 0, "walking with the back to the camera is no turn");
+test("backfist and elbow thrown back: the chest away from the target, the strike goes outwards; no turn needed", () => {
+ // chest: +1 faces the target (to the right), -1 the back is to it. The right arm strikes to the right.
+ const film = (o: { chest: number; elbowY: number; straight?: boolean; foot?: boolean; hook?: boolean }) => Array.from({ length: 60 }, (_, i) => { const t = i / 20, hit = t >= 1.2 && t <= 1.4, after = o.hook && t > 1.4 && t < 1.7, l: any[] = Array.from({ length: 33 }, () => ({ x: .5, y: .5, z: 0, visibility: 1 }));
+  const put = (k: number, x: number, y: number, z = 0) => { l[k] = { x: x / 400, y: y / 400, z: z / 400, visibility: 1 }; }, d = 20 * o.chest; put(0, 200, 65); put(9, 203, 75); put(10, 197, 75);
+  put(11, 205, 100, d); put(12, 195, 100, -d); put(23, 203, 200, d); put(24, 197, 200, -d); put(13, 205, 145); put(15, 205, 105); put(25, 203, 260); put(26, 197, 260); put(27, 203, 320); put(28, 197, o.foot && hit ? 240 : 320);
+  if (hit) { put(14, o.straight ? 235 : 245, o.elbowY); put(16, o.straight ? 280 : 215, o.straight ? o.elbowY - 5 : 95); } else if (after) { put(14, 160, 95); put(16, 120, 95); } else { put(14, 195, 145); put(16, 200, 105); } return { time: t, width: 400, height: 400, landmarks: l } as any; });
+ const kinds = (o: Parameters<typeof film>[0]) => findBackStrikes(film(o)).map(e => e.side + (e.elbow ? " elbow" : e.backfist ? " backfist" : ""));
+ assert.deepEqual(kinds({ chest: -1, elbowY: 84 }), ["r elbow"]); assert.deepEqual(kinds({ chest: -1, elbowY: 95, straight: true }), ["r backfist"]);
+ assert.deepEqual(kinds({ chest: 1, elbowY: 84 }), [], "the chest faces the target: an ordinary elbow, not one thrown back"); assert.deepEqual(kinds({ chest: 1, elbowY: 95, straight: true }), [], "a jab or a cross");
+ assert.deepEqual(kinds({ chest: -1, elbowY: 95, straight: true, foot: true }), [], "the arm thrown back in a kick"); assert.deepEqual(kinds({ chest: -1, elbowY: 84, hook: true }), [], "the swing before a hook");
 });
 test("height of a kick, and hands that hang lower at the end of a round", () => {
  const seen = (from: number, to: number) => Array.from({ length: 90 }, (_, i) => ({ time: i * 2, y: from + (to - from) * i / 89 + (i % 3 - 1) * .02 }));

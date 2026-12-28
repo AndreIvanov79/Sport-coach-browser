@@ -6,7 +6,7 @@ import { t } from "../i18n/index.ts";
 import { profiles } from "../profiles.ts";
 import { esc, formatTime, formatTimePrecise, icon, num, valueWithUnit } from "./dom.ts";
 import { chartLeftPercent, chartSvg, chartTimeAt } from "./chart.ts";
-export type ReportHooks = { hasVideo: () => boolean; seek: (time: number) => void; save: () => Promise<void>; pickAthlete: (() => void) | null; attach: () => void; reanalyze: (() => void) | null; json: () => void; csv: () => void };
+export type ReportHooks = { hasVideo: () => boolean; seek: (time: number, play?: boolean) => void; save: () => Promise<void>; pickAthlete: (() => void) | null; attach: () => void; reanalyze: (() => void) | null; json: () => void; csv: () => void };
 const exName = (id: string) => t("exn." + id);
 /** Localize finding parameters that carry identifiers. */
 export function findingParams(r: Report, f: Finding): Record<string, string | number> {
@@ -157,6 +157,6 @@ export function renderReport(el: HTMLElement, r: Report, hooks: ReportHooks): { 
  const pick = el.querySelector("#pick-athlete") as HTMLButtonElement | null; if (pick && hooks.pickAthlete) pick.onclick = hooks.pickAthlete;
  const attach = el.querySelector("#attach-video") as HTMLButtonElement | null; if (attach) attach.onclick = hooks.attach;
  const re = el.querySelector("#reanalyze") as HTMLButtonElement | null; if (re && hooks.reanalyze) re.onclick = hooks.reanalyze;
- el.querySelectorAll<HTMLButtonElement>("[data-time]").forEach(b => b.onclick = () => { if (hooks.hasVideo()) hooks.seek(Number(b.dataset.time)); });
+ el.querySelectorAll<HTMLButtonElement>("[data-time]").forEach(b => b.onclick = () => { if (hooks.hasVideo()) hooks.seek(Number(b.dataset.time), true); });
  return { playhead: (time: number) => { if (playheadEl) playheadEl.style.left = chartLeftPercent(time, chartDuration) + "%"; } };
 }

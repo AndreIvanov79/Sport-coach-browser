@@ -1,6 +1,6 @@
 import type { HookLook, Landmark, Report, Sample } from "../types.ts";
 import { L } from "../core/landmarks.ts";
-import { faceOf, findHooks, findTurnedElbows, type ArmFrame } from "../sports/hooks.ts";
+import { faceOf, findHooks, findBackStrikes, type ArmFrame } from "../sports/hooks.ts";
 import { CROP, type Arms, type Eye, type Joint } from "./look.ts";
 /**
  * Where the arms move fast, RTMPose looks at the upper body 30 times a second and hooks.ts decides about hooks. Between
@@ -56,7 +56,7 @@ export async function lookAtArms(eye: Eye, r: Report, progress: (fraction: numbe
   job.catch(e => { failed = e; }); jobs.push(job);
  }
  const frames = await Promise.all(jobs);
- const kicks = kneeUp(samples), turned = findTurnedElbows(samples), hooks = [...findHooks(frames).filter(h => !turned.some(e => e.side === h.side && Math.abs(e.time - h.time) < .3)), ...turned].filter(h => !kicks.some(t => Math.abs(t - h.time) < KICK_NEAR));
+ const kicks = kneeUp(samples), back = findBackStrikes(samples), hooks = [...findHooks(frames).filter(h => !back.some(e => e.side === h.side && Math.abs(e.time - h.time) < .3)), ...back].filter(h => !kicks.some(t => Math.abs(t - h.time) < KICK_NEAR));
  // A punch in a slice that was skipped is not called a jab only because nobody looked.
  const unseen = (r.strikes ?? []).filter(s => s.limb === "arm" && !frames.some(f => Math.abs(f.t - s.time) <= REST_EVERY)).map(s => ({ time: s.time, side: s.side, hook: false }));
  return { frames, hooks: [...hooks, ...unseen].sort((a, b) => a.time - b.time), kicks };

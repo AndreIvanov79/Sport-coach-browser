@@ -50,7 +50,11 @@ for (const c of cases) {
  // The report is one tap away from the video: the "Report" button appears when it is ready.
  if (r.samples) { await page.click("#report-button"); await page.waitForTimeout(300); }
  await page.screenshot({ path: path.join(out, c.name + ".png"), fullPage: true });
- if (r.samples) { await page.click("#view-back"); await page.waitForTimeout(200); }
+ if (r.samples) {
+  // A moment of the report: the video opens there and plays, also when the player lost its picture.
+  const link = page.locator("#report-section [data-time]:visible").first();
+  if (await link.count()) { const at = Number(await link.getAttribute("data-time")); await link.click(); await page.waitForTimeout(700); const now = await page.evaluate(() => { const v = document.querySelector("video#player, #player-section video"); return { t: v.currentTime, paused: v.paused, ready: v.readyState, ended: v.ended }; }); if (now.paused && !now.ended || now.ready < 2 || now.t < at - .6 || now.t > at + 2.5) errors.push("moment " + at + ": " + JSON.stringify(now)); await page.evaluate(() => document.querySelector("#player-section video").pause()); }
+  else await page.click("#view-back"); await page.waitForTimeout(200); }
  if (!results.length && r.samples) {
   // Full screen must cover the video AND the skeleton layer (the browser's own video fullscreen shows the bare video).
   await page.click("#fullscreen"); await page.waitForTimeout(600);
@@ -65,7 +69,7 @@ for (const c of cases) {
  await context.close();
 }
 // PWA update path: a 0.1 service worker (cache-first, no update banner) must hand over to this build by itself,
-// and a later build must wait for the user's "Update" instead of reloading the page.
+// and a later build must run from the very next opening, without a question (inside Telegram nobody could answer it).
 if (!process.argv.includes("--skip-update")) {
  const legacy = path.join(out, "update-legacy", "fitness", "pwa"), newer = path.join(out, "update-newer");
  await fs.rm(path.join(out, "update-legacy"), { recursive: true, force: true }); await fs.rm(newer, { recursive: true, force: true });
@@ -74,6 +78,7 @@ if (!process.argv.includes("--skip-update")) {
  await fs.writeFile(path.join(legacy, "sw.js"), 'const CACHE="sport-coach-fitness-legacy",FILES=["./index.html"];self.addEventListener("install",e=>e.waitUntil(caches.open(CACHE).then(c=>c.addAll(FILES))));self.addEventListener("activate",e=>e.waitUntil(self.clients.claim()));self.addEventListener("fetch",e=>{if(e.request.method!=="GET")return;e.respondWith((async()=>{const c=await caches.open(CACHE);return (await c.match(e.request))||(e.request.mode==="navigate"&&await c.match("./index.html"))||fetch(e.request);})());});');
  await fs.cp(path.join(dist, "fitness", "pwa"), path.join(newer, "fitness", "pwa"), { recursive: true });
  await fs.appendFile(path.join(newer, "fitness", "pwa", "sw.js"), "\n// newer build\n");
+ { const f = path.join(newer, "fitness", "pwa", "index.html"); await fs.writeFile(f, (await fs.readFile(f, "utf8")).replace("<head>", '<head><meta name="newer" content="1">')); }
  const context = await browser.newContext(), page = await context.newPage(), errors = [];
  const state = () => page.evaluate(() => ({ legacy: !!document.getElementById("legacy"), app: !!document.getElementById("analyze"), banner: !!document.getElementById("update-banner") && !document.getElementById("update-banner").hidden }));
  try {
@@ -81,8 +86,9 @@ if (!process.argv.includes("--skip-update")) {
   await page.goto(origin + "/fitness/pwa/"); await page.waitForFunction(() => !!navigator.serviceWorker.controller, null, { timeout: 20000 });
   serveRoot = dist; await page.reload();
   await page.waitForFunction(() => !!document.getElementById("analyze"), null, { timeout: 60000 }).catch(() => errors.push("0.1 page did not switch to this build"));
-  serveRoot = newer; await page.waitForTimeout(2000); await page.reload(); await page.waitForTimeout(8000);
-  const s = await state(); if (!s.app || !s.banner) errors.push("newer build: expected the update banner, got " + JSON.stringify(s));
+  serveRoot = newer; await page.waitForTimeout(2000); await page.reload(); await page.waitForTimeout(500);
+  const first = await page.evaluate(() => !!document.querySelector("meta[name=newer]")); if (!first) errors.push("the first opening after a release runs the old version");
+  await page.waitForTimeout(8000); await context.setOffline(true); await page.reload(); const s = await state(), kept = await page.evaluate(() => !!document.querySelector("meta[name=newer]")); if (!s.app || !kept || s.banner) errors.push("newer build without a network: " + JSON.stringify({ ...s, kept })); await context.setOffline(false);
  } catch (e) { errors.push(String(e)); }
  serveRoot = dist; await context.close();
  results.push({ name: "pwa-update", errors, rawKeys: [] }); console.log("pwa-update", errors.length ? JSON.stringify(errors) : "ok");

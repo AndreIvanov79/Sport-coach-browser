@@ -109,26 +109,36 @@ function findElbows(frames: ArmFrame[], T: number[]): HookLook[] {
 }
 const angle = (s: XY, e: XY, w: XY) => { const u = [s[0] - e[0], s[1] - e[1]], v = [w[0] - e[0], w[1] - e[1]]; return Math.acos(Math.max(-1, Math.min(1, (u[0] * v[0] + u[1] * v[1]) / Math.max(1e-6, Math.hypot(u[0], u[1]) * Math.hypot(v[0], v[1]))))) * 180 / Math.PI; };
 /**
- * The strike with the elbow with the back turned to the camera: a full turn. The shoulders and the
- * hips both change places in the picture and within a moment come back (in a straight punch seen from the side only the shoulders do); the elbow is sharp and at the height of the jaw.
- * A backfist would be the same turn with the arm opened; it is not named, a cross turned far looks alike and there was no video to check.
+ * The backfist and the elbow thrown back, with a turn or without one, as the coach describes them: the fighter stands to the opponent with
+ * the back rather than with the face, and the strike goes from the middle of the body outwards, with the back of the fist or of the elbow.
+ * Every other strike goes the way the chest faces. Where the chest faces comes from the depth of the shoulders and the hips: along
+ * the picture it was +0.7…+2.5 trunks towards the target in ordinary strikes and below zero in an elbow thrown back.
+ * The arm says which: sharp with the elbow at the jaw, or opened from bent with the fist at the face.
  */
-const TURN = .45, TURN_START = .4, TURN_HIP = .2, TURN_TIME = 1, TURNED_ELBOW = 90, SEEN_ARM = .5;
-export function findTurnedElbows(samples: Sample[]): HookLook[] {
+const CHEST_AWAY = -.1, OUTWARDS = .2, BACK_TIME = .4, BACK_ELBOW = 90, OPENED = 130, WAS_BENT = 100, FIST_REACH = .7, FIST_FACE = .35, SEEN_ARM = .5, FOOT_UP = .5, KNEE_HIGH = .35, KICKING = .5, ACROSS_AFTER = .5;
+export function findBackStrikes(samples: Sample[]): HookLook[] {
  const pose = samples.flatMap(s => { const l = s.landmarks, face = l.length ? faceOf(l, s.height) : null; if (!face) return [];
-  const at = (i: number): XY => [l[i].x * s.width, l[i].y * s.height], sl = at(L.lShoulder), sr = at(L.rShoulder), hl = at(L.lHip), hr = at(L.rHip), T = Math.hypot((sl[0] + sr[0] - hl[0] - hr[0]) / 2, (sl[1] + sr[1] - hl[1] - hr[1]) / 2);
-  return T > 0 ? [{ t: s.time, T, face, sh: (sl[0] - sr[0]) / T, hip: (hl[0] - hr[0]) / T, arms: { l: { s: sl, e: at(L.lElbow), w: at(L.lWrist), v: l[L.lElbow].visibility ?? 1 }, r: { s: sr, e: at(L.rElbow), w: at(L.rWrist), v: l[L.rElbow].visibility ?? 1 } } }] : []; });
- if (pose.length < 10) return [];
- const sign = Math.sign(median(pose.map(p => p.sh))) || 1, out: HookLook[] = [];
- for (let i = 0; i < pose.length; i++) {
-  if (pose[i].sh * sign > -TURN_START || pose[i].hip * sign > 0) continue;
-  let j = i; while (j + 1 < pose.length && pose[j + 1].sh * sign < 0 && pose[j + 1].t - pose[j].t < .3) j++;
-  const from = pose[i].t, to = pose[j].t, facing = (p: typeof pose[number], d: number) => d > 0 && d <= TURN_TIME && p.sh * sign >= TURN_START && p.hip * sign >= TURN_HIP, back = pose.slice(i, j + 1).some(p => p.sh * sign <= -TURN && p.hip * sign <= -TURN_HIP);
-  if (back && to - from <= TURN_TIME && pose.some(p => facing(p, from - p.t)) && pose.some(p => facing(p, p.t - to))) {
-   const hits = (["l", "r"] as const).flatMap(side => pose.slice(i, j + 1).flatMap(p => { const a = p.arms[side], out = Math.abs(a.e[0] - a.s[0]) / p.T; return a.v >= SEEN_ARM && angle(a.s, a.e, a.w) <= TURNED_ELBOW && (p.face.jaw - a.e[1]) / p.T >= AT_JAW && out >= ELBOW_OUT ? [{ time: p.t, side, out }] : []; }));
-   if (hits.length >= 2 && steadyBody(samples, hits[0].time)) { const best = hits.reduce((a, b) => b.out > a.out ? b : a); out.push({ time: best.time, side: best.side, hook: false, elbow: true }); }
-  }
-  i = j;
+  const at = (i: number): XY => [l[i].x * s.width, l[i].y * s.height], sl = at(L.lShoulder), sr = at(L.rShoulder), hl = at(L.lHip), hr = at(L.rHip), T = Math.hypot((sl[0] + sr[0] - hl[0] - hr[0]) / 2, (sl[1] + sr[1] - hl[1] - hr[1]) / 2); if (!(T > 0)) return [];
+  // The side that is farther from the camera is the one the chest turns away from: facing right, the left side is the far one.
+  const chest = ((l[L.lShoulder].z - l[L.rShoulder].z) + (l[L.lHip].z - l[L.rHip].z)) / 2 * s.width / T;
+  const arm = (S: number, E: number, W: number) => { const sh = at(S), e = at(E), w = at(W); return { ex: (e[0] - sh[0]) / T, wx: (w[0] - sh[0]) / T, elbow: (face.jaw - e[1]) / T, fist: (face.jaw - w[1]) / T, fromNose: (face.nose - w[1]) / T, reach: len(w, sh) / T, bend: angle(sh, e, w), v: Math.min(l[E].visibility ?? 1, l[S].visibility ?? 1), vw: l[W].visibility ?? 1 }; };
+  const la = at(L.lAnkle)[1], ra = at(L.rAnkle)[1], knee = Math.min(at(L.lKnee)[1] - hl[1], at(L.rKnee)[1] - hr[1]);
+  return [{ t: s.time, chest, kicking: Math.abs(la - ra) > FOOT_UP * T || knee < KNEE_HIGH * T, arms: { l: arm(L.lShoulder, L.lElbow, L.lWrist), r: arm(L.rShoulder, L.rElbow, L.rWrist) } }]; });
+ const out: (HookLook & { size: number })[] = [];
+ for (const side of ["l", "r"] as const) for (let i = 0; i < pose.length; i++) {
+  const p = pose[i], a = p.arms[side]; if (a.v < SEEN_ARM) continue;
+  const before = pose.filter(q => q.t < p.t && p.t - q.t <= BACK_TIME), near = pose.filter(q => Math.abs(q.t - p.t) <= .07); if (before.length < 4 || near.length < 3) continue;
+  // In a kick the arm is thrown back for balance and looks the same.
+  if (pose.some(q => Math.abs(q.t - p.t) <= KICKING && q.kicking)) continue;
+  const elbow = a.bend <= BACK_ELBOW && a.elbow >= AT_JAW && Math.abs(a.ex) >= ELBOW_OUT && (a.fromNose <= -FIST_BELOW_NOSE || a.fromNose >= FIST_OVER_HEAD), fist = a.vw >= SEEN_ARM && a.bend >= OPENED && a.reach >= FIST_REACH && Math.abs(a.fist) <= FIST_FACE && before.some(q => q.arms[side].bend <= WAS_BENT); if (!elbow && !fist) continue;
+  const to = Math.sign(elbow ? a.ex : a.wx), way = (q: typeof p) => (elbow ? q.arms[side].ex : q.arms[side].wx) * to;
+  if (median(near.map(q => q.chest * to)) > CHEST_AWAY || way(p) - Math.min(...before.map(way)) < OUTWARDS) continue;
+  // The swing before a hook also takes the elbow outwards; then the fist flies across to the other side.
+  if (pose.some(q => q.t > p.t && q.t - p.t <= BACK_TIME && q.arms[side].wx * to <= -ACROSS_AFTER)) continue;
+  if (near.filter(q => elbow ? q.arms[side].bend <= BACK_ELBOW && q.arms[side].elbow >= AT_JAW : q.arms[side].bend >= OPENED).length < 2 || !steadyBody(samples, p.t)) continue;
+  out.push({ time: p.t, side, hook: false, ...(elbow ? { elbow: true } : { backfist: true }), size: way(p) });
  }
- return out;
+ const kept: typeof out = [];
+ for (const e of [...out].sort((a, b) => b.size - a.size)) if (!kept.some(k => Math.abs(k.time - e.time) < .8)) kept.push(e);
+ return kept.sort((a, b) => a.time - b.time).map(({ size: _, ...e }) => e);
 }
