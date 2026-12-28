@@ -18,6 +18,7 @@ import { LiveSession } from "./ui/live.ts";
 import { canChoose, clearFrames, currentCandidate, seedAt, type Pin } from "./ui/picker.ts";
 import { askWho, crowdedReport, crowdedShots, type Shot } from "./ui/who.ts";
 import { personGeometry } from "./core/track.ts";
+import { keepAwake } from "./ui/awake.ts";
 import { idle, refreshPwaTexts, setupPwa } from "./ui/pwa.ts";
 import { bindFullscreen } from "./ui/fullscreen.ts";
 import { watchFrozenFrames } from "./ui/stall.ts";
@@ -120,7 +121,7 @@ app.innerHTML = `
   <div class="video-wrap" id="player-section" tabindex="0" hidden><video id="player" controls playsinline preload="metadata"></video><canvas id="pose-overlay" aria-hidden="true"></canvas><div class="pick-layer" id="pick-layer"></div><span class="video-label" id="video-label"></span></div>
   <div class="stage-hint" id="pick-hint" hidden>${icon("user", 16)}<span id="pick-hint-text"></span><button class="text-button" id="pick-cancel" type="button" data-i18n="app.cancel"></button></div>
   <section class="who" id="who" aria-labelledby="who-title" hidden></section>
-  <section class="stage-progress" id="progress-section" hidden aria-live="polite"><canvas id="progress-mini" aria-hidden="true"></canvas><div class="progress-body"><div><strong id="progress-title"></strong><span id="progress-percent">0%</span></div><progress id="progress" max="1" value="0"></progress><div class="progress-bottom"><span id="progress-detail"></span><button class="text-button" id="cancel" data-i18n="app.cancel"></button></div></div></section>
+  <section class="stage-progress" id="progress-section" hidden aria-live="polite"><canvas id="progress-mini" aria-hidden="true"></canvas><div class="progress-body"><p class="progress-keep" role="status" data-i18n="${embed ? "progress.keepApp" : "progress.keepPage"}"></p><div><strong id="progress-title"></strong><span id="progress-percent">0%</span></div><progress id="progress" max="1" value="0"></progress><div class="progress-bottom"><span id="progress-detail"></span><button class="text-button" id="cancel" data-i18n="app.cancel"></button></div></div></section>
  </div>
  <div class="notice error" id="error" role="alert" hidden></div>
  <div class="controls">
@@ -202,7 +203,7 @@ function fail(error: unknown) {
 }
 let toldBusy = false;
 function updateControls() {
- const busy = !!controller; if (embed && busy !== toldBusy) { toldBusy = busy; tellHost({ type: "busy", busy }); }
+ const busy = !!controller; if (busy !== toldBusy) { toldBusy = busy; keepAwake(busy); if (embed) tellHost({ type: "busy", busy }); }
  for (const id of ["exercise", "fps", "threshold", "model", "source-file", "source-camera", "menu-file", "nav-live", "dropzone"]) $<HTMLButtonElement>(id).disabled = busy;
  // One next step at a time. With a finished report "Analyse" comes back only when the settings are no longer those of the report.
  const r = report, same = !!r && !!file && !r.interrupted && r.fps === settings.fps && r.exercise === settings.exercise && r.modelId === settings.model && Math.round(r.threshold * 100) === settings.threshold;
