@@ -56,7 +56,8 @@ for (const c of cases) {
   await page.click("#fullscreen"); await page.waitForTimeout(600);
   const fsState = await page.evaluate(() => ({ el: document.fullscreenElement?.id ?? null, canvas: document.getElementById("pose-overlay").clientWidth, view: innerWidth }));
   if (fsState.el !== "player-section" || fsState.canvas !== fsState.view) errors.push("fullscreen: " + JSON.stringify(fsState));
-  await page.keyboard.press("KeyF"); await page.waitForTimeout(300);
+  await page.click("#fullscreen-close"); await page.waitForTimeout(400);
+  if (await page.evaluate(() => !!document.fullscreenElement) || await page.isVisible("#fullscreen-close")) errors.push("fullscreen: the cross does not close it");
  }
  if (!r.error) r.pickerAuto = pickerAuto;
  results.push({ name: c.name, sport: c.sport, file: c.file, wallMs: Date.now() - started, ...r, rawKeys: [...new Set(rawKeys)].slice(0, 10), errors });

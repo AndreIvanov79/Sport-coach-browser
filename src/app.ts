@@ -118,7 +118,7 @@ app.innerHTML = `
  <div class="stage" id="stage">
   <input type="file" id="file-input" accept="video/*" hidden><input type="file" id="attach-input" accept="video/*" hidden>
   <button class="dropzone" id="dropzone"><div class="motion-art" aria-hidden="true"><svg viewBox="0 0 240 140" fill="none"><ellipse cx="120" cy="117" rx="76" ry="9" stroke="currentColor" opacity=".15"/><path d="M51 43v-15h15m108 0h15v15M51 86v15h15m108 0h15V86" stroke="currentColor" opacity=".4"/><g stroke="currentColor" stroke-width="3" stroke-linecap="round"><circle cx="128" cy="29" r="9"/><path d="m125 43-14 29 28 20 17 25m-45-45-27 25-22 14m56-57 26 10 21-21m-40 0-27 8-16-15"/></g><g fill="currentColor"><circle cx="111" cy="72" r="4"/><circle cx="139" cy="92" r="4"/><circle cx="84" cy="97" r="4"/><circle cx="144" cy="64" r="4"/><circle cx="98" cy="51" r="4"/></g></svg></div><strong data-i18n="app.drop"></strong><span data-i18n="app.dropOr"></span><small data-i18n="app.formats"></small></button>
-  <div class="video-wrap" id="player-section" tabindex="0" hidden><video id="player" controls playsinline preload="metadata"></video><canvas id="pose-overlay" aria-hidden="true"></canvas><div class="pick-layer" id="pick-layer"></div><span class="video-label" id="video-label"></span></div>
+  <div class="video-wrap" id="player-section" tabindex="0" hidden><video id="player" controls playsinline preload="metadata"></video><canvas id="pose-overlay" aria-hidden="true"></canvas><div class="pick-layer" id="pick-layer"></div><span class="video-label" id="video-label"></span><button class="fullscreen-close" id="fullscreen-close" type="button" data-i18n-aria="app.fullscreenClose" hidden>${icon("close", 24)}</button></div>
   <div class="stage-hint" id="pick-hint" hidden>${icon("user", 16)}<span id="pick-hint-text"></span><button class="text-button" id="pick-cancel" type="button" data-i18n="app.cancel"></button></div>
   <section class="who" id="who" aria-labelledby="who-title" hidden></section>
   <section class="stage-progress" id="progress-section" hidden aria-live="polite"><canvas id="progress-mini" aria-hidden="true"></canvas><div class="progress-body"><p class="progress-keep" role="status" data-i18n="${embed ? "progress.keepApp" : "progress.keepPage"}"></p><div><strong id="progress-title"></strong><span id="progress-percent">0%</span></div><progress id="progress" max="1" value="0"></progress><div class="progress-bottom"><span id="progress-detail"></span><button class="text-button" id="cancel" data-i18n="app.cancel"></button></div></div></section>
@@ -171,7 +171,7 @@ function showCoach() {
  if (!coach) { $("coach-host").hidden = true; return; }
  renderCoachBanner($("coach-host"), coach, () => { endCoachMode(); coach = null; showCoach(); $("report-section").querySelector(".coach-panel")?.remove(); toast(t("coach.exited")); });
 }
-const fullscreen = bindFullscreen($("player-section"), player, $<HTMLButtonElement>("fullscreen"));
+const fullscreen = bindFullscreen($("player-section"), player, $<HTMLButtonElement>("fullscreen"), $<HTMLButtonElement>("fullscreen-close"), !!embed);
 function applyI18n() {
  document.querySelectorAll<HTMLElement>("[data-i18n]").forEach(el => { el.textContent = t(el.dataset.i18n!); });
  document.querySelectorAll<HTMLElement>("[data-i18n-aria]").forEach(el => el.setAttribute("aria-label", t(el.dataset.i18nAria!)));
@@ -396,7 +396,7 @@ async function withGuard(r: Report, target: File, signal: AbortSignal, again = f
  return r;
 }
 async function runAnalysis(target: File, src: Report["source"]) {
- if (controller) return; if (view !== "analysis") show("analysis"); player.pause(); stopOverlay(); report = null; playhead = null; $("error").hidden = true;
+ if (controller) return; fullscreen.leave(); if (view !== "analysis") show("analysis"); player.pause(); stopOverlay(); report = null; playhead = null; $("error").hidden = true;
  setPicking(false); controller = new AbortController(); updateControls(); $("progress-section").hidden = false;
  const fps = settings.fps, threshold = settings.threshold / 100, exercise = settings.exercise, model = models.find(m => m.id === settings.model) ?? models[0];
  const base = { sport: profile.id, exercise, fileName: target.name, fps, threshold, modelId: model.id, source: src, fileSize: target.size, fileModified: target.lastModified };

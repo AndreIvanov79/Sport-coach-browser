@@ -160,3 +160,6 @@ body[data-view=analysis] .toast,body[data-view=live] .toast{top:68px;bottom:auto
 /* Inside the Mini App: no installing, files or links; its own Back leads out. */
 .embedded :is(.appbar-brand,#offline-status,#install,#update-banner,#coach-host,#export-json,#export-csv,#save-report,#print-report,#live-close,#privacy-info){display:none!important}
 .progress-keep{margin:0 0 10px;font-size:14px;line-height:1.35;font-weight:600;color:var(--accent)}
+.fullscreen-close{position:absolute;top:calc(12px + env(safe-area-inset-top));right:calc(12px + env(safe-area-inset-right));z-index:7;width:52px;height:52px;border:1px solid #ffffff55;border-radius:50%;background:#000000b3;color:#fff;display:grid;place-items:center}
+.fullscreen-close[hidden]{display:none}
+.stage .video-wrap.in-page{position:fixed;inset:0;z-index:60;width:100vw;height:100dvh}
