@@ -24,11 +24,14 @@ import { watchFrozenFrames } from "./ui/stall.ts";
 import { androidWorkout, androidResult } from "./handoff/android-workout.ts";
 import { parseFragment } from "./handoff/handoff.ts";
 import { RETURN_TARGETS } from "./handoff/targets.ts";
-import { endCoachMode, readCoachContext } from "./handoff/coach.ts";
+import { hearHost, readEmbed, tellHost } from "./handoff/embed.ts";
+import { endCoachMode, readCoachContext, reportSummary } from "./handoff/coach.ts";
 import { renderCoachBanner, renderCoachPanel } from "./handoff/coach-view.ts";
 import { openShareDialog } from "./ui/share-card.ts";
 const profile = profiles[__SPORT__], app = document.querySelector<HTMLDivElement>("#app")!;
 const workout = androidWorkout(location.hash, profile.id);
+// Inside the Mini App: the host gives the exercise and the video and takes the result (handoff/embed.ts).
+const embed = workout ? null : readEmbed(location.hash);
 const extension = location.protocol.endsWith("-extension:");
 const models = availableModels();
 const SETTINGS = "sport-coach-" + profile.id + "-settings";
@@ -42,7 +45,9 @@ if (!models.some(m => m.id === settings.model)) settings.model = defaultModel;
 if (workout) {
  settings = { ...settings, exercise: "squat" };
 }
-const saveSettings = () => { if (workout) return; try { localStorage.setItem(SETTINGS, JSON.stringify(settings)); } catch { /* ignore */ } };
+const ownExercise = settings.exercise;
+if (embed) { settings = { ...settings, exercise: profile.exercises.some(e => e.id === embed.exercise) ? embed.exercise! : "auto", record: true }; document.documentElement.classList.add("embedded"); }
+const saveSettings = () => { if (workout) return; try { localStorage.setItem(SETTINGS, JSON.stringify(embed ? { ...settings, exercise: ownExercise } : settings)); } catch { /* ignore */ } };
 let file: File | null = null, objectUrl: string | null = null, report: Report | null = null, controller: AbortController | null = null;
 let durationOverride: number | undefined, frameLoop = 0, live: LiveSession | null = null, playhead: ((time: number) => void) | null = null;
 // "Another athlete" after the analysis: the other people of the paused frame are outlined.
@@ -50,6 +55,7 @@ let picking = false;
 let source: Report["source"] = "file", view: "analysis" | "report" | "live" | "history" = "analysis";
 document.documentElement.style.setProperty("--accent", profile.accent);
 if (workout?.lang) setLang(workout.lang, false);
+else if (embed?.lang) setLang(embed.lang as Lang, false);
 else { const lang = parseFragment(location.hash, RETURN_TARGETS)?.lang as Lang | undefined; if (lang) setLang(lang); }
 document.documentElement.lang = getLang();
 const ANGLES: Record<string, [number, number, number][]> = {
@@ -158,7 +164,7 @@ app.innerHTML = `
 const player = $<HTMLVideoElement>("player"), overlay = $<HTMLCanvasElement>("pose-overlay");
 // Coach mode: opened from the Coach Desk Lite Mini App with #coach=1&a=…&n=…&ret=… (coach-lite SPEC, 6.1).
 // The fragment is dropped from the address bar so the athlete's name does not stay in bookmarks; the tab keeps it.
-let coach = workout ? null : readCoachContext(location.hash);
+let coach = workout || embed ? null : readCoachContext(location.hash);
 if (location.hash.startsWith("#coach=")) history.replaceState(null, "", location.pathname + location.search);
 function showCoach() {
  if (!coach) { $("coach-host").hidden = true; return; }
@@ -192,10 +198,11 @@ function fail(error: unknown) {
  el.textContent = code ? t("err." + code) : error instanceof Error ? error.message : String(error);
  // The browser's own reason (e.g. "MediaError 3: …") in small print: it tells a decoder problem from a format problem.
  if (code && error instanceof Error && error.message && error.message !== code) { const detail = document.createElement("small"); detail.className = "error-detail"; detail.textContent = error.message.slice(0, 200); el.append(detail); }
- el.hidden = false;
+ el.hidden = false; if (embed) tellHost({ type: "failed" });
 }
+let toldBusy = false;
 function updateControls() {
- const busy = !!controller;
+ const busy = !!controller; if (embed && busy !== toldBusy) { toldBusy = busy; tellHost({ type: "busy", busy }); }
  for (const id of ["exercise", "fps", "threshold", "model", "source-file", "source-camera", "menu-file", "nav-live", "dropzone"]) $<HTMLButtonElement>(id).disabled = busy;
  // One next step at a time. With a finished report "Analyse" comes back only when the settings are no longer those of the report.
  const r = report, same = !!r && !!file && !r.interrupted && r.fps === settings.fps && r.exercise === settings.exercise && r.modelId === settings.model && Math.round(r.threshold * 100) === settings.threshold;
@@ -317,13 +324,13 @@ function pickLayer(sample: Report["samples"][number] | undefined) {
 function chooseAthlete(seed: Seed) {
  const r = report; if (!r) return;
  const next = makeReport({ ...r, seed, guardLooks: undefined, hookLooks: undefined, handLooks: undefined, elapsedMs: r.elapsedMs }); report = next; renderCurrent();
- if (profile.id === "boxing" && file && guardAvailable() && next.strikes?.length) void lookAgain(next, file); else toast(t("app.athleteChanged"));
+ if (profile.id === "boxing" && file && guardAvailable() && next.strikes?.length) void lookAgain(next, file); else { toast(t("app.athleteChanged")); deliver(); }
 }
 /** Another person was chosen: only the punches are looked at again, not the whole video. */
 async function lookAgain(r: Report, target: File) {
  if (controller) return; const own = controller = new AbortController(), resume = suspendPlayer(); stopOverlay(); updateControls(); $("progress-section").hidden = false;
  try { const next = await withGuard(r, target, own.signal, true); if (report === r) { report = next; if (!own.signal.aborted) toast(t("app.athleteChanged")); } }
- finally { await resume(); controller = null; $("progress-section").hidden = true; renderCurrent(); idle(); }
+ finally { await resume(); controller = null; $("progress-section").hidden = true; renderCurrent(); idle(); deliver(); }
 }
 /** "Another athlete" under the video, after the analysis: the other people of the frame are outlined and can be tapped. */
 function setPicking(on: boolean) {
@@ -464,10 +471,15 @@ function renderCurrent() {
  if (file) { $("video-label").textContent = t("app.labelSkeleton"); $("playback-note").textContent = t("app.noteSkeleton"); startOverlay(); }
  updateControls();
 }
+/** The Mini App gets the summary of the finished report; the full report stays in this device's history under the same id. */
+function deliver() {
+ if (!embed || !report || report.interrupted) return;
+ tellHost({ type: "result", summary: reportSummary(report) }); void save(true).catch(() => undefined);
+}
 /** The report waits behind the "Report" button (it no longer pushes the video off the screen). */
 function reportReady() {
  const b = $("report-button"); b.classList.remove("ready"); void b.offsetWidth; b.classList.add("ready");
- toast(t("app.reportReady"));
+ toast(t("app.reportReady")); deliver();
 }
 $<HTMLInputElement>("attach-input").onchange = async event => {
  const input = event.target as HTMLInputElement, next = input.files?.[0]; input.value = ""; if (!next || !report) return;
@@ -525,6 +537,8 @@ async function openLive() {
   finish: res => {
    live = null; show("analysis"); stopOverlay();
    if (res.samples.length < 5) { toast(t("live.tooShort")); return; }
+   // For the diary the recorded video is looked at frame by frame: live, a phone sees only some of the frames.
+   if (embed && res.file) { setFile(res.file, res.duration); void runAnalysis(res.file, "camera"); return; }
    if (res.file) setFile(res.file, res.duration); else { file = null; $("dropzone").hidden = false; $("player-section").hidden = true; }
    const fps = Math.round(res.samples.length / Math.max(.1, res.duration));
    report = makeReport({ sport: profile.id, exercise: settings.exercise, fileName: res.file?.name ?? "live", samples: res.samples, fps, threshold: settings.threshold / 100, elapsedMs: res.elapsedMs, duration: res.duration, modelId: settings.model, source: "live", decode: "live", fileSize: res.file?.size });
@@ -555,4 +569,5 @@ setupPwa(extension, () => !!controller || !!live);
 if (new URLSearchParams(location.search).has("e2e")) Object.assign(window, { __sportCoach: { report: () => report, busy: () => !!controller } });
 document.body.dataset.view = view;
 applyI18n();
-if (location.hash === "#live") void openLive();
+if (location.hash === "#live" || embed?.camera) void openLive();
+if (embed) { hearHost(m => { if (controller) return; setFile(m.file instanceof File ? m.file : new File([m.file], "video"), m.duration); if (file) void runAnalysis(file, "camera"); }); tellHost({ type: "ready" }); }

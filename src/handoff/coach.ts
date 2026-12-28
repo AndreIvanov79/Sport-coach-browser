@@ -3,7 +3,7 @@
 import { keyScalars } from "../core/keys.ts";
 import type { Report } from "../types.ts";
 import { buildFragment, parseFragment, returnLinks, type CoachContext, type ReturnLinks } from "./handoff.ts";
-import { encodeSummary, toSummary, type Encoded } from "./summary.ts";
+import { encodeSummary, toSummary, type Encoded, type Summary } from "./summary.ts";
 import { RETURN_TARGETS } from "./targets.ts";
 
 export type { CoachContext } from "./handoff.ts";
@@ -36,12 +36,16 @@ export function reportCount(r: Report): number | null {
 
 export type CoachSummary = Encoded & { links: ReturnLinks };
 
-export async function coachSummary(r: Report, ctx: CoachContext): Promise<CoachSummary> {
-  const summary = toSummary({
+/** What leaves the analyzer about a report: key figures and up to three findings, never video, names or body points. */
+export function reportSummary(r: Report, ctx: Pick<CoachContext, "athlete" | "inbox"> = {}): Summary {
+  return toSummary({
     id: r.id, sport: r.sport, exercise: r.exercise, detected: r.exerciseInfo?.detected ?? null, createdAt: r.createdAt,
     duration: r.duration, coverage: r.coverage, count: reportCount(r), scalars: keyScalars(r), findings: r.findings
   }, { athlete: ctx.athlete, inbox: ctx.inbox });
-  const encoded = await encodeSummary(summary);
+}
+
+export async function coachSummary(r: Report, ctx: CoachContext): Promise<CoachSummary> {
+  const encoded = await encodeSummary(reportSummary(r, ctx));
   return { ...encoded, links: returnLinks(ctx.ret, encoded.param) };
 }
 
