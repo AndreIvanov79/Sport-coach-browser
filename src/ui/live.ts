@@ -10,7 +10,7 @@ import { speechLang, t } from "../i18n/index.ts";
 import { prepare, drawLandmarks, videoBox } from "./overlay.ts";
 import { $, formatTime, toast } from "./dom.ts";
 export type LiveResult = { samples: Sample[]; duration: number; file: File | null; elapsedMs: number; delegate: string };
-export type LiveHooks = { profile: Profile; threshold: () => number; exercise: () => string; model: () => ModelInfo; finish: (r: LiveResult) => void; error: (e: unknown) => void };
+export type LiveHooks = { profile: Profile; threshold: () => number; exercise: () => string; model: () => ModelInfo; /** Looks a second while recording; the rest of the phone's power goes to the recording, which is analysed afterwards. */ rate?: number; finish: (r: LiveResult) => void; error: (e: unknown) => void };
 type Check = { id: string; ok: boolean; warn?: boolean };
 export function framingChecks(lms: Landmark[] | null, people: number, threshold: number): Check[] {
  const found = !!lms?.length;
@@ -23,7 +23,7 @@ export class LiveSession {
  private stream: MediaStream | null = null; private engine: PoseEngine | null = null; private running = false; private busy = false;
  private facing: "user" | "environment" = "environment"; private last: Geo | null = null; private look: Look | null = null; private lookCanvas = document.createElement("canvas"); private readySince = 0; private announcedReady = false;
  private state: "idle" | "countdown" | "recording" = "idle"; private recStart = 0; private samples: Sample[] = []; private recorder: MediaRecorder | null = null;
- private chunks: BlobPart[] = []; private count = 0; private lastCount = 0; private timer: ReturnType<typeof setInterval> | null = null; private wake: { release(): Promise<void> } | null = null;
+ private looked = 0; private chunks: BlobPart[] = []; private count = 0; private lastCount = 0; private timer: ReturnType<typeof setInterval> | null = null; private wake: { release(): Promise<void> } | null = null;
  private video = $<HTMLVideoElement>("live-video"); private canvas = $<HTMLCanvasElement>("live-overlay");
  constructor(private hooks: LiveHooks) {}
  private warnedVoice = false;
@@ -60,8 +60,9 @@ export class LiveSession {
  private loop() {
   if (!this.running) return;
   const next = () => { const v = this.video as HTMLVideoElement & { requestVideoFrameCallback?: (cb: () => void) => number }; if (v.requestVideoFrameCallback) v.requestVideoFrameCallback(() => this.loop()); else requestAnimationFrame(() => this.loop()); };
-  if (!this.busy && this.engine && this.video.videoWidth) {
-   this.busy = true;
+  const rate = this.state === "recording" ? this.hooks.rate : undefined;
+  if (!this.busy && this.engine && this.video.videoWidth && (!rate || performance.now() - this.looked >= 1000 / rate)) {
+   this.busy = true; this.looked = performance.now();
    const captured = performance.now(), px = lookPixels(this.lookCanvas, this.video, this.video.videoWidth, this.video.videoHeight);
    createImageBitmap(this.video).then(bitmap => this.engine!.detect(bitmap, captured)).then(poses => this.process(poses, captured, px)).catch(e => { if (this.running) this.hooks.error(e); this.running = false; }).finally(() => { this.busy = false; });
   }

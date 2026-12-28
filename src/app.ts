@@ -533,7 +533,7 @@ async function openLive() {
  show("live"); $("live-count").textContent = profile.id === "rg" ? "—" : profile.id === "boxing" ? "0:00" : "0"; $("live-timer").hidden = profile.id === "boxing";
  live = new LiveSession({
   profile, threshold: () => settings.threshold / 100, exercise: () => settings.exercise, model: () => models.find(m => m.id === settings.model) ?? models[0],
-  error: e => { fail(e); show("analysis"); },
+  error: e => { fail(e); show("analysis"); }, ...(embed ? { rate: 8 } : {}),
   finish: res => {
    live = null; show("analysis"); stopOverlay();
    if (res.samples.length < 5) { toast(t("live.tooShort")); return; }

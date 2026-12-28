@@ -1,3 +1,4 @@
+import type { Sample } from "../src/types.ts";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { makeReport } from "../src/core/report.ts";
@@ -281,4 +282,10 @@ test("steps to the bar at the edges of a set are not repetitions; a set that cha
  const squat = [{ knee: first(100, 33, 66), hip: first(106, 167, 70) }, { knee: first(128, 172, 68).map((v, i) => i < 2 ? v : null), hip: first(144, 171, 70).map((v, i) => i < 2 ? v : null) }];
  assert.equal(trimEdges(cycles, squat, times).length, 7); assert.equal(trimEdges(cycles, [{ knee: all(66), hip: all(70) }], times).length, 9);
  const half = (a: number, b: number) => times.map((_, i) => i < 5 ? a : b), lunge = [{ knee: half(75, 80), hip: half(80, 160) }, { knee: half(80, 75), hip: half(160, 80) }]; assert.equal(trimEdges(cycles, lunge, times).length, 9);
+});
+test("a punch bag that looks like a large person now and then does not take the athlete's place", () => {
+ const man = pose({}).map(p => ({ ...p, x: .5 + (p.x - .5) * .5, y: .45 + p.y * .4 })), bag = pose({}).map(p => ({ ...p, x: .5 + (p.x - .5) * .8, y: p.y * .6 }));
+ const clip: Sample[] = Array.from({ length: 60 }, (_, i) => ({ time: i / 15, width: 720, height: 1280, landmarks: [], candidates: i % 3 === 0 ? [bag, man] : [man], people: 1 }) as Sample);
+ const t = trackAthlete(clip); assert.ok(t.samples.filter(s => s.landmarks === man).length >= 58); assert.equal(t.athlete.selection, "auto");
+ assert.equal(trackAthlete(clip, { index: 0, candidate: 0 }).samples[0].landmarks, bag, "the person's own choice stays");
 });

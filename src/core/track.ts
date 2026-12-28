@@ -70,7 +70,23 @@ const withoutDuplicates = (s: Sample): Sample => {
  const keep = distinctPoses(s.candidates, s.width, s.height); if (keep.length === s.candidates.length) return s;
  return { ...s, candidates: keep.map(k => s.candidates![k]), looks: s.looks ? keep.map(k => s.looks![k]) : s.looks };
 };
-export function trackAthlete(raw: Sample[], seed?: Seed): { samples: Sample[]; athlete: Athlete } {
+type Tracked = { samples: Sample[]; athlete: Athlete };
+const TRIES = 8;
+/**
+ * Without a choice by the person: the largest one, unless that track keeps breaking off. A punch bag or a mirror can look like a
+ * large person in the first frame and come and go, while the athlete is there all the time; then the steadiest track is taken.
+ */
+export function trackAthlete(raw: Sample[], seed?: Seed): Tracked {
+ const first = follow(raw, seed), n = raw.length, held = (t: Tracked) => t.samples.filter(s => s.landmarks.length).length / Math.max(1, n);
+ if (seed || first.athlete.people < 2 || n < 20 || held(first) >= .75) return first;
+ let best = first;
+ for (let k = 0; k < TRIES; k++) {
+  const index = Math.floor((k + .5) * n / TRIES), clean = withoutDuplicates(raw[index]), at = (clean.candidates ?? []).indexOf(best.samples[index].landmarks);
+  for (let candidate = 0; candidate < (clean.candidates?.length ?? 0); candidate++) { if (candidate === at) continue; const t = follow(raw, { index, candidate }); if (held(t) > held(best) + (best === first ? .2 : .02)) best = t; }
+ }
+ return best === first ? first : { ...best, athlete: { ...best.athlete, selection: "auto" } };
+}
+function follow(raw: Sample[], seed?: Seed): Tracked {
  const input = raw.map(withoutDuplicates);
  const people = Math.max(0, ...input.map(s => s.candidates?.length ?? (s.landmarks.length ? 1 : 0)));
  const hasCandidates = input.some(s => s.candidates);
