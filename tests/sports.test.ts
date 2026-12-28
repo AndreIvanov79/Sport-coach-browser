@@ -2,8 +2,9 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { makeReport } from "../src/core/report.ts";
 import { rank } from "../src/core/findings.ts";
-import { workingSet } from "../src/core/reps.ts";
-import { evaluate, metricsOnly } from "../src/sports/fitness.ts";
+import { parseEmbed } from "../src/handoff/embed.ts";
+import { trimEdges, workingSet } from "../src/core/reps.ts";
+import { evaluate, metricsOnly, steadiness } from "../src/sports/fitness.ts";
 import { combinations } from "../src/sports/punches.ts";
 import { findHooks, type ArmFrame } from "../src/sports/hooks.ts";
 import { KEY_FIGURES, isKey, keyScalars, verdict } from "../src/core/keys.ts";
@@ -262,4 +263,22 @@ test("full-depth squat is an exercise of its own: the hips must go below the kne
  assert.equal(low.v("fullReps"), 100); assert.equal(low.v("deepReps"), null); assert.ok(low.codes.includes("full_squat"));
  assert.equal(par.v("fullReps"), 0); assert.ok(par.codes.includes("not_full_squat"));
  assert.equal(plain.v("deepReps"), 100); assert.equal(plain.v("fullReps"), null); assert.ok(plain.codes.includes("squat_depth"));
+});
+test("where a set breaks: shorter reps from the 8th on; one slightly short last rep, a slower pace and hidden turning points are not that", () => {
+ const reps = (rom: number[], duration = rom.map(() => 2), holes = rom.map(() => 0)) => rom.map((r, i) => ({ driverMin: 60, driverMax: 60 + r, duration: duration[i], peak: i * 2, holes: holes[i] }));
+ const w = steadiness(reps([100, 101, 99, 100, 98, 100, 97, 78, 75, 70])); assert.equal(w?.reps, 7); assert.equal(w?.findings[0].params?.from, 8); assert.equal(w?.findings[0].count, 3);
+ assert.equal(steadiness(reps([100, 100, 100, 100, 100, 100, 80]))?.reps, 7); assert.equal(steadiness(reps([100, 100, 100, 100, 100, 100, 50]))?.reps, 6);
+ const slow = steadiness(reps(Array(8).fill(100), [2, 2, 2, 2, 2, 2.2, 3, 3.4])); assert.equal(slow?.reps, 8); assert.deepEqual(slow?.findings.map(f => f.code), ["set_slows"]);
+ assert.equal(steadiness(reps([100, 100, 100, 100, 100, 100, 60, 60], undefined, [0, 0, 0, 0, 0, 0, .2, .2]))?.reps, 8); assert.equal(steadiness(reps([100, 100, 100, 60, 60])), null);
+});
+test("inside the Mini App: only the known fields of the fragment", () => {
+ assert.deepEqual(parseEmbed("#embed=1&act=camera&e=press&l=ru"), { camera: true, exercise: "press", lang: "ru" });
+ assert.deepEqual(parseEmbed("#embed=1&e=<b>&l=xx"), { camera: false, exercise: null, lang: null }); assert.equal(parseEmbed("#coach=1&ret=x"), null);
+});
+test("steps to the bar at the edges of a set are not repetitions; a set that changes legs stays whole", () => {
+ const times = Array.from({ length: 9 }, (_, i) => i * 2), cycles = times.map(x => ({ start: x - .5, peak: x, end: x + .5 })), all = (v: number) => times.map(() => v);
+ const first = (a: number, b: number, rest: number) => times.map((_, i) => i === 0 ? a : i === 1 ? b : rest);
+ const squat = [{ knee: first(100, 33, 66), hip: first(106, 167, 70) }, { knee: first(128, 172, 68).map((v, i) => i < 2 ? v : null), hip: first(144, 171, 70).map((v, i) => i < 2 ? v : null) }];
+ assert.equal(trimEdges(cycles, squat, times).length, 7); assert.equal(trimEdges(cycles, [{ knee: all(66), hip: all(70) }], times).length, 9);
+ const half = (a: number, b: number) => times.map((_, i) => i < 5 ? a : b), lunge = [{ knee: half(75, 80), hip: half(80, 160) }, { knee: half(80, 75), hip: half(160, 80) }]; assert.equal(trimEdges(cycles, lunge, times).length, 9);
 });

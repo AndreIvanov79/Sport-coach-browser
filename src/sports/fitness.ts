@@ -6,7 +6,7 @@ import { dist, vecAngle, sub, UP } from "../core/geometry.ts";
 import { median, percentile } from "../core/stats.ts";
 import { seriesOf } from "../core/series.ts";
 import { DRIVER_GROUPS, detectCycles, groupOf, inferInverted, pickDriver } from "../core/cycles.ts";
-import { workingSet } from "../core/reps.ts";
+import { trimEdges, workingSet } from "../core/reps.ts";
 import { classifyView } from "../core/view.ts";
 import { metricsFor } from "../core/series.ts";
 import { longestHold } from "../core/segments.ts";
@@ -147,10 +147,30 @@ function theSet(c: SportContext) {
  const any = workingSet(signals(JOINTS), c.body.times, inverted, posture), own = driver && DRIVER_GROUPS[driver] ? workingSet(signals(DRIVER_GROUPS[driver]), c.body.times, inverted, posture) : null;
  // The joint of the chosen exercise, unless another one shows clearly more of the set (crunches: the hip barely moves).
  const set = own && (!any || own.cycles.length >= .9 * any.cycles.length) ? own : any;
+ const side = (id: string) => metricById(c.metrics, id)?.series ?? [];
+ if (set) set.cycles = trimEdges(set.cycles, ["left", "right"].map(j => ({ knee: side(j + "Knee"), hip: side(j + "Hip") })), c.body.times);
  if (!set || set.cycles.length < 3) return null;
  const [i0, i1] = span(c.body.times, set.cycles[0].start, set.cycles[set.cycles.length - 1].end), cut = <T>(v: T[]) => v.slice(i0, i1);
  const body: Body = { ...c.body, times: cut(c.body.times), raw: cut(c.body.raw), pts: cut(c.body.pts), present: cut(c.body.present) };
  return { set, context: { ...c, body, metrics: metricsFor(body, c.metrics.map(m => m.id)), view: classifyView(body) } };
+}
+/**
+ * Where a set of six and more falls apart: from some repetition on the movement stays shorter than at the start. Repetitions are
+ * compared only with each other, so the camera angle does not matter. A slower pace alone is not a mistake: the set is hard.
+ */
+export function steadiness(reps: Pick<Rep, "driverMin" | "driverMax" | "duration" | "peak" | "holes">[]): { reps: number; findings: Finding[] } | null {
+ const n = reps.length; if (n < 6 || reps.some(r => r.driverMin === null || r.driverMax === null)) return null;
+ const seen = reps.map(r => (r.holes ?? 0) <= .05); if (seen.filter(Boolean).length < .7 * n) return null;
+ const rom = reps.map(r => r.driverMax! - r.driverMin!), first = Math.max(3, Math.floor(n / 2)), start = rom.slice(0, first).filter((_, i) => seen[i]); if (start.length < 2) return null;
+ const base = median(start), pace = median(reps.slice(0, first).map(r => r.duration));
+ let from = n; while (from > 3 && seen[from - 1] && rom[from - 1] < .85 * base) from--;
+ // One short last repetition counts only when it is clearly unfinished.
+ if (n - from === 1 && rom[n - 1] >= .7 * base) from = n;
+ const findings: Finding[] = [];
+ if (from < n) findings.push({ code: "set_fades", tone: "attention", kind: "fault", severity: 2, count: n - from, total: n, time: reps[from].peak, times: reps.slice(from).map(r => r.peak), params: { from: from + 1, loss: Math.round(100 * (1 - median(rom.slice(from)) / base)) } });
+ const slow = median(reps.slice(-2).map(r => r.duration)) / pace;
+ if (slow >= 1.4) findings.push({ code: "set_slows", tone: "info", kind: "info", time: reps[n - 2].peak, params: { times: Math.round(slow * 10) / 10 } });
+ return { reps: from, findings };
 }
 export function analyzeFitness(whole: SportContext): SportResult {
  const found = theSet(whole), c = found?.context ?? whole, set = found?.set;
@@ -191,6 +211,8 @@ export function analyzeFitness(whole: SportContext): SportResult {
   return {
    index: index + 1, start: cy.start, end: cy.end, peak: cy.peak, duration: cy.end - cy.start,
    toward: ext >= 0 ? times[a] - cy.start : null, pause: ext >= 0 ? times[z] - times[a] : null, away: ext >= 0 ? cy.end - times[z] : null,
+   // A hole at the turning point hides how far the joint went.
+   holes: 1 - drvW.length / Math.max(1, i1 - i0),
    driverMin: drvW.length ? Math.min(...drvW) : null, driverMax: drvW.length ? Math.max(...drvW) : null,
    asymmetry: full && c.view.kind === "front" ? Math.abs(extremeOf(obsSides[0]) - extremeOf(obsSides[1])) : null,
    hipSag: horizontalShare >= .5 && sagW.length >= 2 ? percentile(sagW, .98) : null,
@@ -237,6 +259,7 @@ export function analyzeFitness(whole: SportContext): SportResult {
  else if (info.status === "conflict") findings.push({ code: "exercise_conflict", tone: "attention", kind: "info", params: { selected: ex.id, detected: info.detected ?? "", candidates: info.candidates.join(", ") } });
  else if (info.detected) findings.push({ code: "exercise_detected", tone: "info", kind: "info", params: { exercise: info.detected } });
  else if (info.candidates.length > 1) findings.push({ code: "exercise_ambiguous", tone: "info", kind: "info", params: { candidates: info.candidates.join(", ") } });
+ const steady = steadiness(reps); if (steady) findings.push(...steady.findings);
  if (chosen && cycles.length) {
   findings.push({ code: "cycles", tone: "info", kind: "quality", time: cycles[0].peak, params: { count: cycles.length, metric: chosen.metric.id, median: Math.round(median(cycles.map(x => x.end - x.start)) * 100) / 100 } });
   if (cycles.length >= 3) { const d = cycles.map(x => x.end - x.start); if (percentile(d, .9) / Math.max(.1, percentile(d, .1)) > 1.5) findings.push({ code: "tempo_varies", tone: "attention", kind: "info", time: cycles[cycles.length - 1].peak }); }
@@ -249,7 +272,7 @@ export function analyzeFitness(whole: SportContext): SportResult {
  if (sets.filter(x => x.reps).length >= 2) findings.push({ code: "sets", tone: "info", kind: "info", time: sets[0].start, params: { count: sets.length, reps: sets.map(x => x.reps).join(" / ") } });
  const med = (pick: (r: Rep) => number | null) => { const v = reps.map(pick).filter((x): x is number => x !== null); return v.length ? median(v) : null; };
  const scalars: Scalar[] = [
-  scalar("reps", cycles.length, "count", 0, chosen ? {} : { value: null, reason: "no_driver" }), scalar("deepReps", deep, "pct", 0), scalar("fullReps", full, "pct", 0),
+  scalar("reps", cycles.length, "count", 0, chosen ? {} : { value: null, reason: "no_driver" }), scalar("deepReps", deep, "pct", 0), scalar("fullReps", full, "pct", 0), scalar("steadyReps", steady?.reps ?? null, "count", 0),
   scalar("cycleTime", med(r => r.duration), "s", 2), scalar("towardTime", med(r => r.toward), "s", 2), scalar("pauseTime", med(r => r.pause), "s", 2), scalar("awayTime", med(r => r.away), "s", 2),
   scalar("hold", (s.hold ?? 0) >= 1 && !set ? s.hold : null, "s", 1), scalar("trunkLean", s.trunkLean, "deg", 0), scalar("trunkRange", s.trunkRange, "deg", 0),
   scalar("hipDepth", s.hipDepth, "torso", 2), scalar("hipSag", s.hipSag, "torso", 2),

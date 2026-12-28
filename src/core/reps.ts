@@ -72,6 +72,20 @@ function inSignal(id: string, series: (number | null)[], allTimes: number[], pre
  return nb > na || nb === na && lb < la ? b : a;
 }
 /**
+ * Steps to the bar bend a knee as far as a squat, but the hip does not go with it. So the first and the last repetitions must
+ * have a leg (knee and hip together) like a leg of the others; which leg does not matter, a set may change legs half-way.
+ */
+export function trimEdges(cycles: Cycle[], legs: { knee: (number | null)[]; hip: (number | null)[] }[], times: number[]): Cycle[] {
+ if (cycles.length < 5) return cycles;
+ const looks = cycles.map(c => { const i = times.indexOf(c.peak); return legs.flatMap(l => { const k = l.knee[i] ?? null, h = l.hip[i] ?? null; return k === null || h === null ? [] : [[k, h]]; }); });
+ const apart = (a: number[][], b: number[][]) => Math.min(...a.flatMap(p => b.map(q => (Math.abs(p[0] - q[0]) + Math.abs(p[1] - q[1])) / 2)));
+ const odd = looks.map((x, i) => { const others = looks.filter((y, k) => k !== i && y.length); return x.length > 0 && others.length >= .5 * cycles.length && median(others.map(y => apart(x, y))) > 28; });
+ // A step is rarely the only one: what lies outside an odd one near the edge goes with it.
+ const near = Math.min(3, Math.floor(cycles.length / 4)), head = odd.slice(0, near).lastIndexOf(true) + 1, tail = odd.slice(cycles.length - near).indexOf(true), a = head, z = tail < 0 ? cycles.length : cycles.length - near + tail;
+ if (z - a < 3) return cycles;
+ return cycles.slice(a, z);
+}
+/**
  * `signals` are tried one by one; both sides together too, because in profile the net swaps the far and the near leg.
  * `posture` (trunk) tells a repetition from bending down for the weights.
  */

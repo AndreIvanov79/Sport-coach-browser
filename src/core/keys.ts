@@ -6,7 +6,7 @@ import type { Report, Scalar, Sport } from "../types.ts";
 export type KeyFigure = { better: "up" | "down" | null; /** A smaller change is within what the camera and the net give by themselves. */ step: number };
 export const KEY_FIGURES: Record<Sport, Record<string, KeyFigure>> = {
  boxing: { guardDrops: { better: "down", step: 10 }, handsLow: { better: "down", step: 10 }, elbowOpen: { better: "down", step: 10 }, fullStraights: { better: "up", step: 10 }, punchSpeed: { better: "up", step: 150 } },
- fitness: { reps: { better: "up", step: 1 }, deepReps: { better: "up", step: 10 }, fullReps: { better: "up", step: 10 }, hold: { better: "up", step: 2 }, cycleTime: { better: null, step: .3 }, lrAsymmetry: { better: "down", step: 5 } },
+ fitness: { reps: { better: "up", step: 1 }, deepReps: { better: "up", step: 10 }, fullReps: { better: "up", step: 10 }, steadyReps: { better: "up", step: 1 }, hold: { better: "up", step: 2 }, cycleTime: { better: null, step: .3 }, lrAsymmetry: { better: "down", step: 5 } },
  rg: { maxSplit: { better: "up", step: 5 }, maxLegLift: { better: "up", step: 5 }, longestBalance: { better: "up", step: .3 }, rotationTurns: { better: "up", step: .5 }, dBody: { better: "up", step: .1 }, eDeductions: { better: "down", step: .1 } }
 };
 export const isKey = (sport: Sport, id: string): boolean => id in KEY_FIGURES[sport];

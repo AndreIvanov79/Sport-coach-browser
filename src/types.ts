@@ -34,7 +34,7 @@ export type ExerciseInfo = {
  status: 'agree' | 'conflict' | 'unverified' | 'auto' | 'none';
  checks: { check: string; result: 'ok' | 'violated' | 'borderline' | 'unverified'; measured?: number | string }[];
 };
-export type Rep = {
+export type Rep = { /** Share of the repetition without the driver joint. */ holes?: number;
  index: number; start: number; end: number; peak: number; duration: number;
  toward: number | null; pause: number | null; away: number | null;
  driverMin: number | null; driverMax: number | null; asymmetry: number | null; hipSag: number | null;
