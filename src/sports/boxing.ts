@@ -1,3 +1,4 @@
+import { steadyBody } from "../core/steady.ts";
 import type { Cycle, Finding, Scalar, Strike } from "../types.ts";
 import type { Body } from "../core/body.ts";
 import type { SportContext, SportResult } from "../core/findings.ts";
@@ -19,7 +20,7 @@ const WRIST_DROP = -.30, WRIST_OK = -.25;
 export const FULL_EXT = 150;
 const STRONG_ROT = 60, STANCE_NARROW = .8, STANCE_WIDE = 2;
 /** A standing knee that opens by this much clearly works; what the net shakes by itself stays below 15. */
-const SUPPORT_DRIVE = 20, KNEE_MAX_SPEED = 900;
+const KICK_LIFT = .65, SUPPORT_DRIVE = 20, KNEE_MAX_SPEED = 900;
 // Conclusions need this many clearly seen strikes; a percentage for progress needs more.
 const MIN_CLEAR = 3, MIN_FOR_SHARE = 5, MAX_MOMENTS = 3;
 // Hands between the punches: looked at five times a second; at least 2.4 s of a hand, low in a third of them.
@@ -63,7 +64,7 @@ export function armPunches(b: Body, side: "l" | "r", elbow: (number | null)[], f
  for (const h of hooks) if (h.side === side) {
   const near = (p: PunchEv) => Math.abs(b.times[p.peak] - h.time), same = found.filter(p => near(p) <= .25);
   // Facing the camera the forearm points at it and every angle looks sharp.
-  const strike = h.elbow && !front ? "elbow" : h.hook && (front || !h.sharp) ? "hook" : null;
+  const strike = h.elbow ? "elbow" : h.hook && (front || !h.sharp) ? "hook" : null;
   if (strike) {
    const at = b.times.reduce((m, x, i) => Math.abs(x - h.time) < Math.abs(b.times[m] - h.time) ? i : m, 0); if (Math.abs(b.times[at] - h.time) > .2) continue;
    for (const p of same) found.splice(found.indexOf(p), 1);
@@ -146,8 +147,10 @@ export function analyzeBoxing(c: SportContext): SportResult {
   for (const ev of punches[side]) add(side, "arm", ev, elbow, isClear(b, tracks[side], ev), punchKind(tracks[side], ev));
   const knee = series(side === "l" ? "leftKnee" : "rightKnee"), own = ankleY(side === "l" ? L.lAnkle : L.rAnkle), other = ankleY(side === "l" ? L.rAnkle : L.lAnkle);
   for (const ev of extensionEvents(knee, times, 35, 140)) {
-   const raised = t && own[ev.peak] !== null && other[ev.peak] !== null && other[ev.peak]! - own[ev.peak]! > .5 * t;
-   if (raised) add(side, "leg", ev, knee, true);
+   const [r0, r1] = span(times, times[ev.peak] - .1, times[ev.peak] + .1), lift = own.slice(r0, r1).flatMap((y, i) => y !== null && other[r0 + i] !== null ? [other[r0 + i]! - y] : []);
+   // A step lifts the foot too, up to .6 of the trunk on the videos checked; kicks start at .7.
+   const raised = t && lift.length > 0 && median(lift) > KICK_LIFT * t;
+   if (raised && steadyBody(c.samples, times[ev.peak])) add(side, "leg", ev, knee, true);
   }
  }
  // The arms swing during a kick: that is neither a punch nor a guard to judge.

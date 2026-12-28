@@ -1,6 +1,6 @@
 import type { HookLook, Landmark, Report, Sample } from "../types.ts";
 import { L } from "../core/landmarks.ts";
-import { findHooks, type ArmFrame } from "../sports/hooks.ts";
+import { faceOf, findHooks, findTurnedElbows, type ArmFrame } from "../sports/hooks.ts";
 import { CROP, type Arms, type Eye, type Joint } from "./look.ts";
 /**
  * Where the arms move fast, RTMPose looks at the upper body 30 times a second and hooks.ts decides about hooks. Between
@@ -52,11 +52,11 @@ export async function lookAtArms(eye: Eye, r: Report, progress: (fraction: numbe
   const arm = (a: Arms["l"]) => { const p = { s: at(a.shoulder), e: at(a.elbow), w: at(a.wrist) }; return { ...p, score: inside(p.s) && inside(p.e) && inside(p.w) ? Math.min(a.shoulder.score, a.elbow.score, a.wrist.score) : 0 }; };
   if (failed) throw failed;
   const { done } = await eye.post(f.t, z, left, top, s.width, s.height);
-  const job = done.then((q): ArmFrame => { const l = at(q.l.hip), rr = at(q.r.hip); progress(++ready / want.length); return { t: f.t, l: arm(q.l), r: arm(q.r), hips: [(l[0] + rr[0]) / 2, (l[1] + rr[1]) / 2], rest: f.rest, sample: s }; });
+  const job = done.then((q): ArmFrame => { const l = at(q.l.hip), rr = at(q.r.hip); progress(++ready / want.length); return { t: f.t, l: arm(q.l), r: arm(q.r), hips: [(l[0] + rr[0]) / 2, (l[1] + rr[1]) / 2], rest: f.rest, face: faceOf(s.landmarks, s.height), sample: s }; });
   job.catch(e => { failed = e; }); jobs.push(job);
  }
  const frames = await Promise.all(jobs);
- const kicks = kneeUp(samples), hooks = findHooks(frames).filter(h => !kicks.some(t => Math.abs(t - h.time) < KICK_NEAR));
+ const kicks = kneeUp(samples), turned = findTurnedElbows(samples), hooks = [...findHooks(frames).filter(h => !turned.some(e => e.side === h.side && Math.abs(e.time - h.time) < .3)), ...turned].filter(h => !kicks.some(t => Math.abs(t - h.time) < KICK_NEAR));
  // A punch in a slice that was skipped is not called a jab only because nobody looked.
  const unseen = (r.strikes ?? []).filter(s => s.limb === "arm" && !frames.some(f => Math.abs(f.t - s.time) <= REST_EVERY)).map(s => ({ time: s.time, side: s.side, hook: false }));
  return { frames, hooks: [...hooks, ...unseen].sort((a, b) => a.time - b.time), kicks };

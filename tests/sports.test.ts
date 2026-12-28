@@ -7,7 +7,7 @@ import { parseEmbed } from "../src/handoff/embed.ts";
 import { trimEdges, workingSet } from "../src/core/reps.ts";
 import { evaluate, metricsOnly, steadiness } from "../src/sports/fitness.ts";
 import { combinations } from "../src/sports/punches.ts";
-import { findHooks, type ArmFrame } from "../src/sports/hooks.ts";
+import { findHooks, findTurnedElbows, type ArmFrame } from "../src/sports/hooks.ts";
 import { KEY_FIGURES, isKey, keyScalars, verdict } from "../src/core/keys.ts";
 import { en } from "../src/i18n/en.ts";
 import { ru } from "../src/i18n/ru.ts";
@@ -181,10 +181,17 @@ test("a hook: bent all the way, elbow up, fist from the side; a jab with a lifte
  const upper = findHooks(armFrames(f => mix([15, 48], [30, 42], f), f => mix([30, 20], [45, -8], f))); assert.ok(!upper.some(h => h.hook), "the elbow is low and the forearm stands");
  assert.deepEqual(findHooks(armFrames(f => mix([20, 45], [40, 5], f), f => mix([45, 5], [-15, 5], f), .1)), [], "unseen joints name nothing");
 });
-test("a strike with the elbow: the elbow flies up, bent sharper than 90°; it is no hook", () => {
- const strike = (up: P2, fist: P2) => findHooks(armFrames(f => mix([12, 48], up, f), f => mix([38, 8], fist, f)));
- for (const [way, up, fist] of [["side", [48, -4], [14, -8]], ["below", [44, -22], [20, -40]]] as [string, P2, P2][]) { const e = strike(up, fist); assert.equal(e.filter(x => x.elbow).length, 1, way); assert.ok(!e.some(x => x.hook), way); }
- assert.ok(!strike([48, 0], [98, 0]).some(x => x.elbow), "a straight arm"); assert.ok(!strike([20, 40], [30, -4]).some(x => x.elbow), "the elbow stays down: a guard");
+test("a strike with the elbow by the rules of the coach: at the jaw, the fist at the own shoulder or over the head; from any side of view", () => {
+ const face = { nose: 155, jaw: 185 }, strike = (up: P2, fist: P2) => findHooks(armFrames(f => mix([12, 48], up, f), f => mix([38, 8], fist, f)).map(f => ({ ...f, face })));
+ for (const [way, up, fist] of [["folded to the end", [46, -18], [14, -10]], ["not folded, the fist over the head", [44, -26], [2, -76]]] as [string, P2, P2][]) { const e = strike(up, fist); assert.equal(e.filter(x => x.elbow).length, 1, way); }
+ assert.ok(!strike([44, -4], [34, -40]).some(x => x.elbow), "an uppercut or a guard: the fist at the face, the elbow below the jaw");
+ assert.ok(!strike([44, -18], [40, -52]).some(x => x.elbow), "the fist at the face is no elbow strike even with the elbow up"); assert.ok(!strike([48, 0], [98, 0]).some(x => x.elbow), "a straight arm");
+});
+test("a strike with the elbow with a turn: the shoulders change places and come back, the elbow at the jaw", () => {
+ const film = (elbowY: number, back: number) => Array.from({ length: 60 }, (_, i) => { const t = i / 20, turned = t >= 1.2 && t <= 1.2 + back, w = turned ? -26 : 26, l: any[] = Array.from({ length: 33 }, () => ({ x: .5, y: .5, visibility: 1 }));
+  const put = (k: number, x: number, y: number) => { l[k] = { x: x / 400, y: y / 400, visibility: 1 }; }; put(0, 200, 65); put(9, 203, 75); put(10, 197, 75); put(11, 200 + w, 100); put(12, 200 - w, 100); put(23, 200 + w / 2, 200); put(24, 200 - w / 2, 200); put(13, 200 + w, 145); put(15, 200 + w, 105);
+  if (turned) { put(14, 265, elbowY); put(16, 235, 95); } else { put(14, 200 - w, 145); put(16, 200 - w, 105); } return { time: t, width: 400, height: 400, landmarks: l } as any; });
+ assert.deepEqual(findTurnedElbows(film(86, .4)).map(e => e.side), ["r"]); assert.equal(findTurnedElbows(film(140, .4)).length, 0, "the elbow stays down"); assert.equal(findTurnedElbows(film(86, 1.5)).length, 0, "walking with the back to the camera is no turn");
 });
 test("height of a kick, and hands that hang lower at the end of a round", () => {
  const seen = (from: number, to: number) => Array.from({ length: 90 }, (_, i) => ({ time: i * 2, y: from + (to - from) * i / 89 + (i % 3 - 1) * .02 }));
