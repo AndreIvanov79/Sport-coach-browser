@@ -181,7 +181,7 @@ export const en: Record<string, string> = {
 "f.guard_held.t": "Guard is kept", "f.guard_held.d": "The other hand stays at the face while the first one punches.",
 "f.guard_low.t": "Hands below the chin", "f.guard_low.d": "In {share}% of the moments between punches the fist is well below the chin. Bring it back to the face after every punch.",
 "f.guard_kept.t": "Between punches the hands are at the face", "f.guard_kept.d": "Between punches the fists almost never drop below the chin.",
-"f.straight_standing_leg.t": "Straight standing leg when kicking", "f.straight_standing_leg.d": "The standing knee is locked during the kick: balance is at risk.",
+
 "f.incomplete_extension.t": "Straights are not thrown to the end", "f.incomplete_extension.d": "On jabs and crosses the arm is still bent at the punch.",
 "f.strong_rotation.t": "The body drives the strike", "f.strong_rotation.d": "The shoulders turn together with the punch.",
 "f.fast_full_punches.t": "Fast, fully extended straights", "f.fast_full_punches.d": "On jabs and crosses the arm straightens fully and fast.",

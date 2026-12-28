@@ -17,7 +17,7 @@ import { armTrack, combinations, isClear, leadSide, punchEvents, punchKind, type
 const WRIST_DROP = -.30, WRIST_OK = -.25;
 /** Elbow, degrees: from here the arm counts as straight. */
 export const FULL_EXT = 150;
-const STRAIGHT_LEG = 168, STRONG_ROT = 60, FAST_PUNCH = 400, STANCE_NARROW = .8, STANCE_WIDE = 2;
+const STRONG_ROT = 60, FAST_PUNCH = 400, STANCE_NARROW = .8, STANCE_WIDE = 2;
 // Conclusions need this many clearly seen strikes; a percentage for progress needs more.
 const MIN_CLEAR = 3, MIN_FOR_SHARE = 5, MAX_MOMENTS = 3;
 // Hands between the punches: looked at five times a second; at least 2.4 s of a hand, low in a third of them.
@@ -169,8 +169,7 @@ export function analyzeBoxing(c: SportContext): SportResult {
  // The elbow of the guarding arm must cover the belly from uppercuts to the body.
  const elbows = arm.filter(s => s.elbow !== null && s.elbow !== undefined);
  if (elbows.length >= MIN_CLEAR) findings.push(byPunch("elbow_open", 2, elbows, s => s.elbow!, v => v <= ELBOW_OPEN) ?? heldOn("elbow_closed", elbows, s => s.elbow!, v => v >= ELBOW_CLOSED));
- const legsMeasured = leg.filter(s => s.standingKnee !== null);
- if (legsMeasured.length >= MIN_CLEAR) findings.push(moments(systematicFault("straight_standing_leg", 2, H(legsMeasured, s => s.standingKnee, v => v > STRAIGHT_LEG), legsMeasured.length)));
+ // The knee of the standing leg is measured but not judged: no source was found that a straight one is a mistake.
  if (c.exercise === "straight") { const m = arm.filter(s => s.extension !== null); if (m.length >= MIN_CLEAR) findings.push(moments(systematicFault("incomplete_extension", 2, H(m, s => s.extension, v => v < FULL_EXT), m.length))); }
  const strong = H(clear, s => s.rotation, v => v >= STRONG_ROT);
  if (strong.length >= 2) findings.push({ code: "strong_rotation", tone: "good", kind: "strength", count: strong.length, total: clear.filter(s => s.rotation !== null).length, times: strong.slice(0, MAX_MOMENTS).map(h => h.time), time: strong[0].time, params: { best: Math.round(Math.max(...strong.map(h => h.value))) } });

@@ -181,7 +181,7 @@ export const ro: Record<string, string> = {
 "f.guard_held.t": "Garda este menținută", "f.guard_held.d": "A doua mână rămâne la față cât timp lovește prima.",
 "f.guard_low.t": "Mâinile sub bărbie", "f.guard_low.d": "În {share}% din momentele dintre lovituri pumnul este mult sub bărbie. Adu-l la față după fiecare lovitură.",
 "f.guard_kept.t": "Între lovituri mâinile sunt la față", "f.guard_kept.d": "Între lovituri pumnii aproape niciodată nu coboară sub bărbie.",
-"f.straight_standing_leg.t": "Piciorul de sprijin întins la lovitura cu piciorul", "f.straight_standing_leg.d": "La lovitura cu piciorul, genunchiul de sprijin este blocat: echilibrul este în pericol.",
+
 "f.incomplete_extension.t": "Directele nu ajung până la capăt", "f.incomplete_extension.d": "La jab și cross brațul rămâne îndoit în momentul loviturii.",
 "f.strong_rotation.t": "Trunchiul participă la lovitură", "f.strong_rotation.d": "Umerii se rotesc odată cu lovitura.",
 "f.fast_full_punches.t": "Directe rapide, complet extinse", "f.fast_full_punches.d": "La jab și cross brațul se întinde complet și rapid.",
