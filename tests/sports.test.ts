@@ -17,7 +17,7 @@ import { crowdedShots } from "../src/ui/who.ts";
 import { dodges } from "../src/sports/defense.ts";
 import type { Strike } from "../src/types.ts";
 import { guardAtPunches, guardHeight, guardFrom, elbowFrom, handsBetween, inFront, knuckles } from "../src/guard/verdict.ts";
-import { extensionEvents, rotationExtent } from "../src/sports/boxing.ts";
+import { extensionEvents, rotationExtent, supportDrive } from "../src/sports/boxing.ts";
 import { recognise, rgFrames, scoreRoutine, splitDeduction } from "../src/sports/rg.ts";
 import { buildBody } from "../src/core/body.ts";
 import { trackAthlete } from "../src/core/track.ts";
@@ -288,4 +288,11 @@ test("a punch bag that looks like a large person now and then does not take the 
  const clip: Sample[] = Array.from({ length: 60 }, (_, i) => ({ time: i / 15, width: 720, height: 1280, landmarks: [], candidates: i % 3 === 0 ? [bag, man] : [man], people: 1 }) as Sample);
  const t = trackAthlete(clip); assert.ok(t.samples.filter(s => s.landmarks === man).length >= 58); assert.equal(t.athlete.selection, "auto");
  assert.equal(trackAthlete(clip, { index: 0, candidate: 0 }).samples[0].landmarks, bag, "the person's own choice stays");
+});
+test("the standing leg in a kick: straightening before the contact is measured, a swap of the legs is not", () => {
+ const t = Array.from({ length: 45 }, (_, i) => i / 30), knee = (f: (x: number) => number) => t.map(f);
+ assert.ok(Math.abs(supportDrive(knee(x => x < .7 ? 135 : Math.min(175, 135 + (x - .7) * 200)), t, 1)! - 40) <= 6);
+ assert.equal(supportDrive(knee(() => 172), t, 1), 0, "a leg that stays straight is measured as such");
+ assert.ok(supportDrive(knee(x => x < .8 ? 172 : 130), t, 1) === null, "a jump of the angle is the other leg");
+ assert.equal(supportDrive(t.map(x => x > .6 ? null : 150), t, 1), null, "a hidden leg is not judged");
 });

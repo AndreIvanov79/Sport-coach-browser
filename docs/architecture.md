@@ -24,6 +24,8 @@ Live mode runs the same engine on camera frames while MediaRecorder records; sam
 | `sports/boxing.ts` | boxing_metrics (rotation extent with deadband/glitch rejection, guard vs nose, stance, head offset), strike signature, boxing_findings thresholds |
 | `sports/rg*.ts` | rg_spatial (support, flight with take-off, free/support leg, profile-passage half turns, still shape), recognition_profiles.json, body_difficulties.json families, FIG 2.5 split bands, judging_rules group minimum; browser additions: a flight needs a plausibly long lowest leg (Lite collapses legs in ring/split poses), short low "flights" inside a turn sequence are treated as relevé, profile passages are not smoothed below 20 fps (a fast turn is in profile for ~1 frame at 15 fps) and a turn needs an upright body rather than a detected sole contact, but is rejected while the model folds a leg (held ring/split balances in profile flicker like turns) or the athlete pivots on two flat feet, shape stillness uses a 3-frame median |
 
+Sources behind the boxing, kickboxing and Muay Thai rules, and the brief for collecting more: [knowledge/README.md](knowledge/README.md).
+
 Thresholds are coach heuristics or engineering gates exactly as in qwen36, not new sports rules. Two browser-only additions are documented in code: a `standing` predicate that separates leg press from squat (no VLM to disambiguate), and per-repetition facts (qwen36 used VLM segments; here each complete observed cycle is one unit).
 
 ## Honesty rules

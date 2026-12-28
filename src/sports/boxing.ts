@@ -18,6 +18,8 @@ const WRIST_DROP = -.30, WRIST_OK = -.25;
 /** Elbow, degrees: from here the arm counts as straight. */
 export const FULL_EXT = 150;
 const STRONG_ROT = 60, FAST_PUNCH = 400, STANCE_NARROW = .8, STANCE_WIDE = 2;
+/** A standing knee that opens by this much clearly works; what the net shakes by itself stays below 15. */
+const SUPPORT_DRIVE = 20, KNEE_MAX_SPEED = 900;
 // Conclusions need this many clearly seen strikes; a percentage for progress needs more.
 const MIN_CLEAR = 3, MIN_FOR_SHARE = 5, MAX_MOMENTS = 3;
 // Hands between the punches: looked at five times a second; at least 2.4 s of a hand, low in a third of them.
@@ -69,6 +71,26 @@ export function armPunches(b: Body, side: "l" | "r", elbow: (number | null)[], f
 function lineAngle(b: Body, a: number, c: number) {
  return pairOf(b, p => { const A = p(a), C = p(c); if (!A || !C || !b.torso) return null; const dx = C.x - A.x, dy = C.y - A.y; return Math.hypot(dx, dy) < .25 * b.torso ? null : Math.atan2(dy, dx) * 180 / Math.PI; });
 }
+/**
+ * The part the standing leg takes in a kick: it bends a little under the body and straightens on the way to the contact.
+ * Not a judgement: a kick from a straight leg is no mistake. Checked on 35 kicks of trained fighters: about 25-55 degrees in
+ * single kicks from the stance, 3-15 in a series thrown from one spot and in lead leg front kicks.
+ */
+export function supportDrive(knee: (number | null)[], times: number[], at: number): number | null {
+ const [a, z] = span(times, at - .8, at + .1), v = median3(knee).slice(a, z), ts = times.slice(a, z), seen = v.filter(x => x !== null).length;
+ if (v.length < 6 || seen < .8 * v.length || ts[ts.length - 1] - ts[0] < .5) return null;
+ // The net sometimes swaps the legs: a knee that jumps faster than any knee moves belongs to the other leg.
+ for (let i = 1; i < v.length; i++) if (v[i] !== null && v[i - 1] !== null && Math.abs(v[i]! - v[i - 1]!) / (ts[i] - ts[i - 1]) > KNEE_MAX_SPEED) return null;
+ let lo = -1; v.forEach((x, i) => { if (x !== null && ts[i] <= at - .1 && (lo < 0 || x < v[lo]!)) lo = i; }); if (lo < 0) return null;
+ return Math.max(0, Math.max(...v.slice(lo).filter((x): x is number => x !== null)) - v[lo]!);
+}
+/** The toes of the standing foot point to one side before the kick and to the other at the contact. */
+function supportTurn(b: Body, side: "l" | "r", at: number): boolean {
+ const heel = side === "l" ? L.rHeel : L.lHeel, toe = side === "l" ? L.rFoot : L.lFoot, t = b.torso; if (!t) return false;
+ const look = (from: number, to: number) => { const [a, z] = span(b.times, from, to), v = b.pts.slice(a, z).flatMap(p => p[heel] && p[toe] ? [(p[toe]!.x - p[heel]!.x) / t] : []); return v.length >= 3 ? median(v) : 0; };
+ const before = look(at - .9, at - .6), after = look(at - .1, at + .1);
+ return before * after < 0 && Math.min(Math.abs(before), Math.abs(after)) >= .1;
+}
 export function analyzeBoxing(c: SportContext): SportResult {
  const b = c.body, t = b.torso, times = b.times, fps = times.length > 1 ? (times.length - 1) / Math.max(.001, times[times.length - 1] - times[0]) : 0;
  const series = (id: string) => metricById(c.metrics, id)?.series ?? times.map(() => null);
@@ -88,14 +110,15 @@ export function analyzeBoxing(c: SportContext): SportResult {
   const [r0, r1] = span(times, tp - .6, tp + .2), rot = rotationExtent(shoulders.full.slice(r0, r1), times.slice(r0, r1));
   const sm = smoothTime(src, times, .04), dv = derivative(sm, times), vel = windowValues(dv, ev.start, ev.peak + 1);
   const otherKnee = side === "l" ? series("rightKnee") : series("leftKnee");
-  const sk = limb === "leg" ? windowValues(otherKnee, w0, w1) : [];
+  const sk = limb === "leg" ? windowValues(otherKnee, w0, w1) : [], drive = limb === "leg" ? supportDrive(otherKnee, times, tp) : null;
   // The elbow opens only in a straight punch (and the knee in a kick): in a hook or an uppercut its angle is kept, and a
   // punch without a name may be either.
   const opens = limb === "leg" || kind === "straight";
   strikes.push({ index: 0, time: tp, side, limb, clear, ...(kind ? { kind } : {}), ...(limb === "arm" && c.guardLooks ? { elbow: busy ? null : elbowFrom(c.guardLooks, { time: tp, side }) } : {}),
    extension: opens && ext.length ? Math.max(...ext) : null,
    velocity: opens && fps >= MIN_VELOCITY_FPS && vel.length && Math.max(...vel) > 0 ? Math.max(...vel) : null, guard,
-   rotation: rot !== null && rot <= MAX_ROT ? rot : null, standingKnee: sk.length ? median(sk) : null });
+   rotation: rot !== null && rot <= MAX_ROT ? rot : null, standingKnee: sk.length ? median(sk) : null,
+   ...(limb === "leg" ? { supportDrive: drive, supportTurn: drive !== null && supportTurn(b, side, tp) } : {}) });
  };
  const tracks = { l: armTrack(b, "l"), r: armTrack(b, "r") }, front = c.view.kind === "front";
  const punches = { l: armPunches(b, "l", series("leftElbow"), front, tracks.l, c.hookLooks), r: armPunches(b, "r", series("rightElbow"), front, tracks.r, c.hookLooks) };
@@ -169,7 +192,9 @@ export function analyzeBoxing(c: SportContext): SportResult {
  // The elbow of the guarding arm must cover the belly from uppercuts to the body.
  const elbows = arm.filter(s => s.elbow !== null && s.elbow !== undefined);
  if (elbows.length >= MIN_CLEAR) findings.push(byPunch("elbow_open", 2, elbows, s => s.elbow!, v => v <= ELBOW_OPEN) ?? heldOn("elbow_closed", elbows, s => s.elbow!, v => v >= ELBOW_CLOSED));
- // The knee of the standing leg is measured but not judged: no source was found that a straight one is a mistake.
+ // The standing leg is measured and shown but never a fault: no source was found that a straight one is a mistake.
+ const stood = leg.filter(s => typeof s.supportDrive === "number"), driven = stood.filter(s => s.supportDrive! >= SUPPORT_DRIVE);
+ if (driven.length >= 2 && driven.length >= .5 * stood.length) findings.push({ code: "support_leg", tone: "good", kind: "strength", count: driven.length, total: stood.length, times: driven.slice(0, MAX_MOMENTS).map(s => s.time), time: driven[0].time, params: { turn: driven.filter(s => s.supportTurn).length >= 2 ? 1 : 0 } });
  if (c.exercise === "straight") { const m = arm.filter(s => s.extension !== null); if (m.length >= MIN_CLEAR) findings.push(moments(systematicFault("incomplete_extension", 2, H(m, s => s.extension, v => v < FULL_EXT), m.length))); }
  const strong = H(clear, s => s.rotation, v => v >= STRONG_ROT);
  if (strong.length >= 2) findings.push({ code: "strong_rotation", tone: "good", kind: "strength", count: strong.length, total: clear.filter(s => s.rotation !== null).length, times: strong.slice(0, MAX_MOMENTS).map(h => h.time), time: strong[0].time, params: { best: Math.round(Math.max(...strong.map(h => h.value))) } });
@@ -200,6 +225,7 @@ export function analyzeBoxing(c: SportContext): SportResult {
   // A straight arm stays straight in any projection, so "not to the end" is certain and "to the end" is likely.
   scalar("fullStraights", straights.length >= MIN_CLEAR ? 100 * straights.filter(s => s.extension! >= FULL_EXT).length / straights.length : null, "pct", 0, straights.length >= MIN_CLEAR ? {} : { reason: "straights" }),
   scalar("punchSpeed", fastest?.velocity ?? null, "dps", 0, fps && fps < MIN_VELOCITY_FPS ? { reason: "fps" } : fastest ? { time: fastest.time } : { reason: "straights" }),
+  scalar("supportLeg", med(leg, s => s.supportDrive ?? null), "deg", 0, stood.length || !leg.length ? {} : { reason: "support" }),
   scalar("extension", med(straights, s => s.extension), "deg", 0),
   scalar("rotationBest", best(clear, s => s.rotation), "deg", 0), scalar("stanceWidth", stance, "ratio", 2, stance === null ? { reason: "feet" } : {})
  ];

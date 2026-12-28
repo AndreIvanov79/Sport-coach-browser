@@ -44,6 +44,7 @@ export type Strike = {
  index: number; time: number; side: 'l' | 'r'; limb: 'arm' | 'leg';
  extension: number | null; velocity: number | null; guard: number | null; elbow?: number | null; rotation: number | null; standingKnee: number | null;
  /** 'straight' includes long, nearly straight swings; missing when the image does not tell. */ kind?: 'straight' | 'hook' | 'uppercut';
+ /** A kick: how many degrees the knee of the standing leg opens on the way to the contact. */ supportDrive?: number | null; /** The foot it stands on has turned round. */ supportTurn?: boolean;
  hand?: 'lead' | 'rear'; /** Number of the combination the strike belongs to. */ combo?: number;
  /** Seen well enough to judge the technique; only these strikes are analysed and shown. */ clear?: boolean;
 };
