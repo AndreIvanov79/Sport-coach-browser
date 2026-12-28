@@ -17,7 +17,7 @@ import { crowdedShots } from "../src/ui/who.ts";
 import { dodges } from "../src/sports/defense.ts";
 import type { Strike } from "../src/types.ts";
 import { guardAtPunches, guardHeight, guardFrom, elbowFrom, handsBetween, inFront, knuckles } from "../src/guard/verdict.ts";
-import { extensionEvents, rotationExtent, supportDrive } from "../src/sports/boxing.ts";
+import { extensionEvents, rotationExtent, supportDrive, handTires } from "../src/sports/boxing.ts";
 import { recognise, rgFrames, scoreRoutine, splitDeduction } from "../src/sports/rg.ts";
 import { buildBody } from "../src/core/body.ts";
 import { trackAthlete } from "../src/core/track.ts";
@@ -180,6 +180,15 @@ test("a hook: bent all the way, elbow up, fist from the side; a jab with a lifte
  const jab = findHooks(armFrames(f => mix([20, 45], [48, 0], f), f => mix([25, 5], [98, 0], f))); assert.ok(!jab.some(h => h.hook), "the arm gets long");
  const upper = findHooks(armFrames(f => mix([15, 48], [30, 42], f), f => mix([30, 20], [45, -8], f))); assert.ok(!upper.some(h => h.hook), "the elbow is low and the forearm stands");
  assert.deepEqual(findHooks(armFrames(f => mix([20, 45], [40, 5], f), f => mix([45, 5], [-15, 5], f), .1)), [], "unseen joints name nothing");
+});
+test("a strike with the elbow: the elbow flies up, bent sharper than 90°; it is no hook", () => {
+ const strike = (up: P2, fist: P2) => findHooks(armFrames(f => mix([12, 48], up, f), f => mix([38, 8], fist, f)));
+ for (const [way, up, fist] of [["side", [48, -4], [14, -8]], ["below", [44, -22], [20, -40]]] as [string, P2, P2][]) { const e = strike(up, fist); assert.equal(e.filter(x => x.elbow).length, 1, way); assert.ok(!e.some(x => x.hook), way); }
+ assert.ok(!strike([48, 0], [98, 0]).some(x => x.elbow), "a straight arm"); assert.ok(!strike([20, 40], [30, -4]).some(x => x.elbow), "the elbow stays down: a guard");
+});
+test("height of a kick, and hands that hang lower at the end of a round", () => {
+ const seen = (from: number, to: number) => Array.from({ length: 90 }, (_, i) => ({ time: i * 2, y: from + (to - from) * i / 89 + (i % 3 - 1) * .02 }));
+ assert.ok(handTires(seen(.2, .5), 180)! >= 15); assert.equal(handTires(seen(.2, .22), 180), null); assert.equal(handTires(seen(.2, .5), 30), null, "too short to compare");
 });
 test("the close look names hooks in the report; a doubtful swing is neither a hook nor a jab", () => {
  const fps = 30, base = { sport: "boxing" as const, exercise: "auto", fileName: "b.mp4", fps, threshold: .65, elapsedMs: 1, duration: 6, samples: samples(fps * 6, fps, (_, x) => { const ph = x % 1; return ph > .3 && ph < .55 ? sideArm(.95 - Math.abs(ph - .42) * 2) : sideArm(.3); }) };

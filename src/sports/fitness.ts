@@ -117,6 +117,9 @@ export function metricsOnly(ctx: EvalCtx, pool = Object.keys(EXPECTATIONS)): { e
  const maximal = matches.filter(m => !matches.some(o => o !== m && subset(m.keys, o.keys)));
  return maximal.length === 1 ? { element: maximal[0].el, candidates: [maximal[0].el] } : { element: null, candidates: maximal.map(m => m.el).sort() };
 }
+const PRESS_GROUPS = new Set(["press", "pushup", "extension"]), PRESSES = new Set(["pushup", "bench_press", "chest_press", "overhead_press", "tricep_pushdown", "dip"]);
+/** Worth knowing, but not a mistake. */
+const observed = (f: Finding | null): Finding | null => f && { ...f, tone: "info", kind: "info", severity: undefined };
 const ARM_GROUPS = new Set(["pull", "pullup", "press", "pushup", "curl", "extension"]);
 function recognise(ctx: EvalCtx, selected: string, candidates: string[] | undefined): ExerciseInfo {
  if (!candidates) {
@@ -138,6 +141,7 @@ function recognise(ctx: EvalCtx, selected: string, candidates: string[] | undefi
  * confirmed as parallel it reads -0.13…-0.23 (one athlete from the side, ten repetitions). A full squat puts the joint clearly
  * below the knee, about .17 lower than parallel; no clip with a full squat was available to check it.
  */
+/** Working limits: no source gives a number for any of them (docs/knowledge/decisions.md). */
 const PARALLEL = -.25, SHALLOW = -.4, FULL = 0;
 const JOINTS = ["leftKnee", "rightKnee", "leftHip", "rightHip", "leftElbow", "rightElbow", "leftShoulder", "rightShoulder"];
 /** The set alone, without walking to the bar and back: everything about the exercise is measured inside it. */
@@ -167,7 +171,7 @@ export function steadiness(reps: Pick<Rep, "driverMin" | "driverMax" | "duration
  // One short last repetition counts only when it is clearly unfinished.
  if (n - from === 1 && rom[n - 1] >= .7 * base) from = n;
  const findings: Finding[] = [];
- if (from < n) findings.push({ code: "set_fades", tone: "attention", kind: "fault", severity: 2, count: n - from, total: n, time: reps[from].peak, times: reps.slice(from).map(r => r.peak), params: { from: from + 1, loss: Math.round(100 * (1 - median(rom.slice(from)) / base)) } });
+ if (from < n) findings.push({ code: "set_fades", tone: "attention", kind: "info", count: n - from, total: n, time: reps[from].peak, times: reps.slice(from).map(r => r.peak), params: { from: from + 1, loss: Math.round(100 * (1 - median(rom.slice(from)) / base)) } });
  const slow = median(reps.slice(-2).map(r => r.duration)) / pace;
  if (slow >= 1.4) findings.push({ code: "set_slows", tone: "info", kind: "info", time: reps[n - 2].peak, params: { times: Math.round(slow * 10) / 10 } });
  return { reps: from, findings };
@@ -237,14 +241,17 @@ export function analyzeFitness(whole: SportContext): SportResult {
  }
  if (!(exercise && ASYMMETRIC.has(exercise)) && c.view.kind === "front" && reps.length) {
   const total = measured(r => r.asymmetry), bad = hits(r => r.asymmetry, v => v > 20);
-  findings.push(systematicFault("asymmetry", 2, bad, total, { worst: Math.round(Math.max(0, ...bad.map(h => h.value))) }) ?? consistentStrength("symmetric", hits(r => r.asymmetry, v => v <= 10), total));
+  findings.push(observed(systematicFault("asymmetry", 1, bad, total, { worst: Math.round(Math.max(0, ...bad.map(h => h.value))) })) ?? consistentStrength("symmetric", hits(r => r.asymmetry, v => v <= 10), total));
  }
  const armExercise = exercise ? ARM_ROM.has(exercise) : ARM_GROUPS.has(ex.id);
  if (armExercise && reps.length && (group === "elbow" || group === "shoulder")) {
   const total = reps.filter(r => r.elbowMax !== null && r.elbowMin !== null).length;
   const partial = hits(r => r.elbowMax, v => v <= 135);
-  findings.push(systematicFault("incomplete_elbow_rom", 2, partial, total, { typical: Math.round(median(partial.map(h => h.value).concat(partial.length ? [] : [0]))) }) ??
-   consistentStrength("full_elbow_rom", reps.filter(r => r.elbowMin !== null && r.elbowMax !== null && r.elbowMin < 70 && r.elbowMax > 150).map(r => ({ time: r.peak, value: r.elbowMax! })), total));
+  // A straight arm means two things. In pulls and curls the muscle is stretched there, and that part is worth keeping; in presses
+  // it is shortened, so a press that stops earlier is a fact, not a mistake.
+  const params = { typical: Math.round(median(partial.map(h => h.value).concat(partial.length ? [] : [0]))) }, press = exercise ? PRESSES.has(exercise) : PRESS_GROUPS.has(ex.id);
+  findings.push((press ? observed(systematicFault("press_not_locked", 1, partial, total, params)) : systematicFault("arms_not_stretched", 1, partial, total, params)) ??
+   consistentStrength("full_elbow_rom", reps.filter(r => r.elbowMin !== null && r.elbowMax !== null && (press || r.elbowMin < 70) && r.elbowMax > 150).map(r => ({ time: r.peak, value: r.elbowMax! })), total));
  }
  // Squats only: the hip joint at the height of the knee or lower at the bottom. Heights are true from any side with a level camera.
  const sides = [[L.lHip, L.lKnee], [L.rHip, L.rKnee]].map(([h, k]) => pairOf(b, p => { const H = p(h), K = p(k); return H && K && b.torso ? (H.y - K.y) / b.torso : null; }).full).sort((x, y) => coverage(y) - coverage(x)), depth = sides[0], squats = ex.id === "squat" || ex.id === "squat_full" || exercise === "squat", bottoms: Hit[] = squats ? cycles.flatMap(cy => { const value = depth.reduce<number | null>((m, v, i) => v !== null && b.times[i] >= cy.start && b.times[i] <= cy.end ? Math.max(m ?? -9, v) : m, null); return value === null ? [] : [{ time: cy.peak, value }]; }) : [];
@@ -252,7 +259,11 @@ export function analyzeFitness(whole: SportContext): SportResult {
  // The full squat is an exercise of its own: chosen by hand, or every repetition goes that deep.
  const fullSquat = ex.id === "squat_full" || ex.id === "auto" && share(FULL) === 100, deep = fullSquat ? null : share(PARALLEL), full = fullSquat ? share(FULL) : null;
  if (fullSquat && info.detected === "squat") info.detected = "squat_full";
- if (deep !== null) findings.push(systematicFault("shallow_squat", 2, bottoms.filter(h => h.value < SHALLOW), bottoms.length) ?? consistentStrength("squat_depth", bottoms.filter(h => h.value >= PARALLEL), bottoms.length));
+ if (deep !== null) {
+  const high = bottoms.filter(h => h.value < SHALLOW);
+  // Shallower than parallel is a mistake only against a depth the person has chosen.
+  findings.push((ex.id === "squat" ? systematicFault("shallow_squat", 2, high, bottoms.length) : observed(systematicFault("squat_above_parallel", 1, high, bottoms.length))) ?? consistentStrength("squat_depth", bottoms.filter(h => h.value >= PARALLEL), bottoms.length));
+ }
  if (full !== null) findings.push(systematicFault("not_full_squat", 2, bottoms.filter(h => h.value < FULL), bottoms.length) ?? consistentStrength("full_squat", bottoms.filter(h => h.value >= FULL), bottoms.length));
  // Exercise identification (deterministic predicates; never a guess when ambiguous).
  if (info.status === "agree" && info.detected) findings.push({ code: "exercise_confirmed", tone: "good", kind: "info", params: { exercise: info.detected } });

@@ -43,8 +43,8 @@ export type Rep = { /** Share of the repetition without the driver joint. */ hol
 export type Strike = {
  index: number; time: number; side: 'l' | 'r'; limb: 'arm' | 'leg';
  extension: number | null; velocity: number | null; guard: number | null; elbow?: number | null; rotation: number | null; standingKnee: number | null;
- /** 'straight' includes long, nearly straight swings; missing when the image does not tell. */ kind?: 'straight' | 'hook' | 'uppercut';
- /** A kick: how many degrees the knee of the standing leg opens on the way to the contact. */ supportDrive?: number | null; /** The foot it stands on has turned round. */ supportTurn?: boolean;
+ /** 'straight' includes long, nearly straight swings; missing when the image does not tell. */ kind?: 'straight' | 'hook' | 'uppercut' | 'elbow';
+ /** A kick: how many degrees the knee of the standing leg opens on the way to the contact. */ supportDrive?: number | null; /** The foot it stands on has turned round. */ supportTurn?: boolean; /** How high the foot got; null near a border. */ level?: 'high' | 'middle' | 'low' | null;
  hand?: 'lead' | 'rear'; /** Number of the combination the strike belongs to. */ combo?: number;
  /** Seen well enough to judge the technique; only these strikes are analysed and shown. */ clear?: boolean;
 };
@@ -72,7 +72,7 @@ export type HandLook = { time: number; l: number | null; r: number | null };
 /** The head leaves its place over the body and comes back, no punch at that moment. */
 export type Dodge = { time: number; start: number; end: number; kind: "duck" | "slip" | "sway"; drop: number; shift: number; /** A punch of the same boxer follows within a second. */ counter: boolean };
 /** From the close look at the arms: a hook, or a swing with only some of its signs. */
-export type HookLook = { time: number; side: 'l' | 'r'; hook: boolean };
+export type HookLook = { time: number; side: 'l' | 'r'; hook: boolean; /** Looks like a strike with the elbow; not to be trusted from the front. */ elbow?: boolean; /** A hook with the elbow too sharp for one. */ sharp?: boolean };
 export type GuardLook = { time: number; side: 'l' | 'r'; y: number | null; elbow?: number | null };
 export type Report = {
  version: 2; id: string; sport: Sport; exercise: string; fileName: string; fileSize?: number; fileModified?: number;

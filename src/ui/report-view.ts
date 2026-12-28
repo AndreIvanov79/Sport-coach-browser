@@ -73,7 +73,7 @@ function dodgeTable(r: Report, video: boolean): string {
 }
 /** "Jab", "cross", "uppercut"… From the side a straight punch and a hook look the same; the note under the title says so. */
 function strikeName(s: Strike): string {
- if (s.limb === "leg") return t("punch.kick"); if (!s.kind) return "—";
+ if (s.limb === "leg") return t(s.level ? "kick." + s.level : "punch.kick"); if (!s.kind) return "—";
  return s.kind === "straight" ? t(s.hand === "lead" ? "punch.jab" : s.hand === "rear" ? "punch.cross" : "punch.straight") : t("punch." + s.kind);
 }
 function detailTable(r: Report, video: boolean): string {

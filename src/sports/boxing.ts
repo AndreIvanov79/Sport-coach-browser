@@ -17,12 +17,14 @@ import { armTrack, combinations, isClear, leadSide, punchEvents, punchKind, type
 const WRIST_DROP = -.30, WRIST_OK = -.25;
 /** Elbow, degrees: from here the arm counts as straight. */
 export const FULL_EXT = 150;
-const STRONG_ROT = 60, FAST_PUNCH = 400, STANCE_NARROW = .8, STANCE_WIDE = 2;
+const STRONG_ROT = 60, STANCE_NARROW = .8, STANCE_WIDE = 2;
 /** A standing knee that opens by this much clearly works; what the net shakes by itself stays below 15. */
 const SUPPORT_DRIVE = 20, KNEE_MAX_SPEED = 900;
 // Conclusions need this many clearly seen strikes; a percentage for progress needs more.
 const MIN_CLEAR = 3, MIN_FOR_SHARE = 5, MAX_MOMENTS = 3;
 // Hands between the punches: looked at five times a second; at least 2.4 s of a hand, low in a third of them.
+/** Seconds of a round worth comparing, and the drop in trunk lengths worth a word. */
+const TIRE_ROUND = 60, TIRE = .1;
 const MIN_HANDS = 12, HANDS_LOW = .3, HANDS_KEPT = .1;
 // 24-25 fps sources (common for phones and broadcast) still resolve a strike extension over 3+ frames.
 const MAX_ROT = 300, MIN_VELOCITY_FPS = 20;
@@ -60,10 +62,12 @@ export function armPunches(b: Body, side: "l" | "r", elbow: (number | null)[], f
  // The close look at the arms names the hook, also one that the rule above missed: a bent arm never straightens.
  for (const h of hooks) if (h.side === side) {
   const near = (p: PunchEv) => Math.abs(b.times[p.peak] - h.time), same = found.filter(p => near(p) <= .25);
-  if (h.hook) {
+  // Facing the camera the forearm points at it and every angle looks sharp.
+  const strike = h.elbow && !front ? "elbow" : h.hook && (front || !h.sharp) ? "hook" : null;
+  if (strike) {
    const at = b.times.reduce((m, x, i) => Math.abs(x - h.time) < Math.abs(b.times[m] - h.time) ? i : m, 0); if (Math.abs(b.times[at] - h.time) > .2) continue;
    for (const p of same) found.splice(found.indexOf(p), 1);
-   found.push({ peak: at, start: Math.max(0, at - 3), end: Math.min(b.times.length - 1, at + 3), side, shape: "hook" });
+   found.push({ peak: at, start: Math.max(0, at - 3), end: Math.min(b.times.length - 1, at + 3), side, shape: strike });
   } else for (const p of same) p.shape = null; // some of the signs: neither a hook nor a straight punch by name
  }
  return found.sort((x, y) => x.peak - y.peak);
@@ -90,6 +94,21 @@ function supportTurn(b: Body, side: "l" | "r", at: number): boolean {
  const look = (from: number, to: number) => { const [a, z] = span(b.times, from, to), v = b.pts.slice(a, z).flatMap(p => p[heel] && p[toe] ? [(p[toe]!.x - p[heel]!.x) / t] : []); return v.length >= 3 ? median(v) : 0; };
  const before = look(at - .9, at - .6), after = look(at - .1, at + .1);
  return before * after < 0 && Math.min(Math.abs(before), Math.abs(after)) >= .1;
+}
+/** How much lower (hundredths of the trunk) a hand rests in the last third of a round than in the first; null when it is not clearly lower. */
+export function handTires(seen: { time: number; y: number }[], duration: number): number | null {
+ if (duration < TIRE_ROUND || !seen.length) return null; const from = seen[0].time, long = seen[seen.length - 1].time - from; if (long < .6 * duration) return null;
+ const first = seen.filter(h => h.time <= from + long / 3).map(h => h.y), last = seen.filter(h => h.time >= from + long * 2 / 3).map(h => h.y); if (first.length < MIN_HANDS || last.length < MIN_HANDS) return null;
+ const more = median(last) - median(first);
+ // The usual spread of the hand's own height must be smaller than the change.
+ const spread = median(first.map(y => Math.abs(y - median(first)))); return more >= TIRE && more >= spread ? Math.round(more * 100) : null;
+}
+/** How high the foot gets in a kick: over the shoulders, between them and the hips, clearly below the hips. Near a border: null. */
+export function kickLevel(b: Body, side: "l" | "r", at: number): "high" | "middle" | "low" | null {
+ const [a, z] = span(b.times, at - .15, at + .15), k = side === "l" ? L.lAnkle : L.rAnkle;
+ const v = b.pts.slice(a, z).flatMap(p => { const f = p[k], sl = p[L.lShoulder], sr = p[L.rShoulder], hl = p[L.lHip], hr = p[L.rHip]; if (!f || !sl || !sr || !hl || !hr) return []; const hip = (hl.y + hr.y) / 2, h = hip - (sl.y + sr.y) / 2; return h > 0 ? [(hip - f.y) / h] : []; });
+ if (v.length < 3) return null; const top = Math.max(...v);
+ return top >= 1 ? "high" : top > .1 && top < .95 ? "middle" : top < -.2 ? "low" : null;
 }
 export function analyzeBoxing(c: SportContext): SportResult {
  const b = c.body, t = b.torso, times = b.times, fps = times.length > 1 ? (times.length - 1) / Math.max(.001, times[times.length - 1] - times[0]) : 0;
@@ -118,7 +137,7 @@ export function analyzeBoxing(c: SportContext): SportResult {
    extension: opens && ext.length ? Math.max(...ext) : null,
    velocity: opens && fps >= MIN_VELOCITY_FPS && vel.length && Math.max(...vel) > 0 ? Math.max(...vel) : null, guard,
    rotation: rot !== null && rot <= MAX_ROT ? rot : null, standingKnee: sk.length ? median(sk) : null,
-   ...(limb === "leg" ? { supportDrive: drive, supportTurn: drive !== null && supportTurn(b, side, tp) } : {}) });
+   ...(limb === "leg" ? { level: kickLevel(b, side, tp), supportDrive: drive, supportTurn: drive !== null && supportTurn(b, side, tp) } : {}) });
  };
  const tracks = { l: armTrack(b, "l"), r: armTrack(b, "r") }, front = c.view.kind === "front";
  const punches = { l: armPunches(b, "l", series("leftElbow"), front, tracks.l, c.hookLooks), r: armPunches(b, "r", series("rightElbow"), front, tracks.r, c.hookLooks) };
@@ -189,6 +208,9 @@ export function analyzeBoxing(c: SportContext): SportResult {
   times.sort((x, y) => x - y);
   findings.push({ code: "guard_low", tone: "attention", kind: "fault", severity: 3, count: 1, total: 1, times, time: times[0], params: { hand: lowest.hand, share: Math.round(100 * lowest.share) } });
  } else if (hands.length === 2 && lowest.share <= HANDS_KEPT) findings.push({ code: "guard_kept", tone: "good", kind: "strength", count: 1, total: 1, params: { hand: "l" } });
+ // Tired hands: the same hand hangs lower at the end of the round than at its start. Shown, not judged: it is seen in winners too.
+ const tired = hands.map(h => handTires(h.seen, times[times.length - 1] - times[0])).filter((v): v is number => v !== null).sort((x, y) => y - x)[0];
+ if (tired !== undefined) findings.push({ code: "hands_tire", tone: "info", kind: "info", params: { more: tired } });
  // The elbow of the guarding arm must cover the belly from uppercuts to the body.
  const elbows = arm.filter(s => s.elbow !== null && s.elbow !== undefined);
  if (elbows.length >= MIN_CLEAR) findings.push(byPunch("elbow_open", 2, elbows, s => s.elbow!, v => v <= ELBOW_OPEN) ?? heldOn("elbow_closed", elbows, s => s.elbow!, v => v >= ELBOW_CLOSED));
@@ -198,8 +220,6 @@ export function analyzeBoxing(c: SportContext): SportResult {
  if (c.exercise === "straight") { const m = arm.filter(s => s.extension !== null); if (m.length >= MIN_CLEAR) findings.push(moments(systematicFault("incomplete_extension", 2, H(m, s => s.extension, v => v < FULL_EXT), m.length))); }
  const strong = H(clear, s => s.rotation, v => v >= STRONG_ROT);
  if (strong.length >= 2) findings.push({ code: "strong_rotation", tone: "good", kind: "strength", count: strong.length, total: clear.filter(s => s.rotation !== null).length, times: strong.slice(0, MAX_MOMENTS).map(h => h.time), time: strong[0].time, params: { best: Math.round(Math.max(...strong.map(h => h.value))) } });
- const fast = arm.filter(s => s.extension !== null && s.velocity !== null && s.extension >= FULL_EXT && s.velocity >= FAST_PUNCH);
- if (fast.length >= 2) findings.push({ code: "fast_full_punches", tone: "good", kind: "strength", count: fast.length, total: arm.filter(s => s.velocity !== null).length, times: fast.slice(0, MAX_MOMENTS).map(s => s.time), time: fast[0].time, params: { best: Math.round(Math.max(...fast.map(s => s.velocity!))) } });
  const fs = fitnessScalars(b, c.metrics).values, stance = fs.stanceWidth;
  if (stance !== null && stance > STANCE_WIDE) findings.push({ code: "stance_too_wide", tone: "attention", kind: "fault", severity: 1, count: 1, total: 1, params: { ratio: Math.round(stance * 100) / 100 } });
  if (stance !== null && stance < STANCE_NARROW) findings.push({ code: "stance_too_narrow", tone: "attention", kind: "fault", severity: 1, count: 1, total: 1, params: { ratio: Math.round(stance * 100) / 100 } });

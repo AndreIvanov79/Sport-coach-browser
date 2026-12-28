@@ -14,6 +14,8 @@ type XY = readonly [number, number];
 export type ArmFrame = { t: number; l: { s: XY; e: XY; w: XY; score: number }; r: { s: XY; e: XY; w: XY; score: number }; hips: XY; /** Looked at only to know where the hands rest. */ rest?: boolean; /** The body pass at that moment: the nose, the trunk. */ sample?: Sample };
 
 const LONGEST = .8, GROWS = .35, OPENS = 125, ALONG = .8, ELBOW_LOW = .4, ELBOW_HIGH = -.35, STANDS = .7, ACROSS = .4, SPEED = 2.5, SLOW = 1.5, SCORE = .45, UNSURE = .35, SHORT = .75, COPIED = .15, MIN_JOINT = .25;
+/** An elbow sharper than this is no hook: the fist slides past the target (the coach). Real hooks measure 100-118 here, one 67. */
+const SHARPEST = 62;
 const AWAY = .2, LEAD_IN = .45, AFTER = .2, SHORTEST = .06, REST_AROUND = 2, SAME = .4;
 const ramp = (v: number, one: number, zero: number) => Math.max(0, Math.min(1, (v - zero) / (one - zero)));
 const len = (a: XY, b: XY) => Math.hypot(a[0] - b[0], a[1] - b[1]);
@@ -61,11 +63,36 @@ export function findHooks(frames: ArmFrame[]): HookLook[] {
    const hook = longest < LONGEST && grows < GROWS && opens < OPENS && along < ALONG && atEnd < ELBOW_LOW && atEnd > ELBOW_HIGH && upright < STANDS && across > ACROSS && speed >= SPEED && value >= SCORE;
    // Bent and level, but not every sign: whatever it was, it was not seen to be a straight punch.
    const doubtful = value >= UNSURE || ((longest < SHORT || opens < OPENS) && atEnd < ELBOW_LOW && upright < STANDS && across > ACROSS);
-   if (hook || doubtful) found.push({ time: t[i], side, hook, value });
+   if (hook || doubtful) found.push({ time: t[i], side, hook, ...(hook && median(last.map(q => bend[q])) < SHARPEST ? { sharp: true } : {}), value });
   }
  }
  // One punch may give several peaks: the surest one stays.
- const out: typeof found = [];
- for (const f of [...found].sort((a, b) => Number(b.hook) - Number(a.hook) || b.value - a.value)) if (!out.some(o => o.side === f.side && Math.abs(o.time - f.time) < SAME)) out.push(f);
- return out.sort((a, b) => a.time - b.time).map(({ value: _, ...f }) => f);
+ const out: typeof found = [], elbows = findElbows(frames, T).map(e => { const h = found.find(f => f.hook && f.side === e.side && Math.abs(f.time - e.time) < SAME); return h ? { ...e, hook: true, sharp: true } : e; });
+ for (const f of [...found.filter(f => !elbows.some(e => e.side === f.side && Math.abs(e.time - f.time) < SAME))].sort((a, b) => Number(b.hook) - Number(a.hook) || b.value - a.value)) if (!out.some(o => o.side === f.side && Math.abs(o.time - f.time) < SAME)) out.push(f);
+ return [...out.map(({ value: _, ...f }) => f), ...elbows].sort((a, b) => a.time - b.time);
+}
+/**
+ * The strike with the elbow, from the side, from below, from above or with a turn: whatever the way, the elbow is bent clearly
+ * sharper than 90° and it is the elbow, not the fist, that flies out to the height of the shoulder or over it. Measured on
+ * From the front a hook and an uppercut look the same way in a flat picture, so there the name is not given (boxing.ts). Measured on
+ * strikes of Muay Thai fighters: 11-77°; at the same place a straight punch has 128-174°, and a hook keeps the elbow lower.
+ */
+const ELBOW_UP = .1, ELBOW_OUT = .3, ELBOW_RISE = .15, ELBOW_BEND = 75, ELBOW_SEEN = .35;
+function findElbows(frames: ArmFrame[], T: number[]): HookLook[] {
+ const t = frames.map(f => f.t), out: (HookLook & { rise: number })[] = [];
+ for (const side of ["l", "r"] as const) {
+  const arm = frames.map(f => f[side]), out3 = (g: (a: typeof arm[number], i: number) => number) => med3(arm.map(g));
+  const x = out3((a, i) => (a.e[0] - a.s[0]) / T[i]), y = out3((a, i) => (a.e[1] - a.s[1]) / T[i]);
+  const bend = out3(a => { const u = [a.s[0] - a.e[0], a.s[1] - a.e[1]], v = [a.w[0] - a.e[0], a.w[1] - a.e[1]]; return Math.acos(Math.max(-1, Math.min(1, (u[0] * v[0] + u[1] * v[1]) / Math.max(1e-6, Math.hypot(u[0], u[1]) * Math.hypot(v[0], v[1]))))) * 180 / Math.PI; });
+  for (let i = 1; i < t.length - 1; i++) {
+   if (y[i] > ELBOW_UP || Math.abs(x[i]) < ELBOW_OUT || y[i] > Math.min(...y.slice(Math.max(0, i - 2), i + 3))) continue;
+   const near = t.flatMap((v, k) => Math.abs(v - t[i]) <= .1 ? [k] : []), before = t.flatMap((v, k) => v < t[i] && t[i] - v <= LEAD_IN ? [k] : []); if (near.length < 3 || before.length < 3) continue;
+   const rise = Math.max(...before.map(k => y[k])) - y[i];
+   if (rise < ELBOW_RISE || median(near.map(k => bend[k])) > ELBOW_BEND || median(near.map(k => arm[k].score)) < ELBOW_SEEN || near.some(k => arm[k].score === 0)) continue;
+   out.push({ time: t[i], side, hook: false, elbow: true, rise });
+  }
+ }
+ const kept: typeof out = [];
+ for (const e of [...out].sort((a, b) => b.rise - a.rise)) if (!kept.some(k => Math.abs(k.time - e.time) < SAME && k.side === e.side)) kept.push(e);
+ return kept.map(({ rise: _, ...e }) => e);
 }
