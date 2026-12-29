@@ -19,9 +19,12 @@ export function framingChecks(lms: Landmark[] | null, people: number, threshold:
  const ys = pts.filter(p => p && Number.isFinite(p.y)).map(p => p.y), height = ys.length ? Math.max(...ys) - Math.min(...ys) : 0;
  return [{ id: "person", ok: found }, { id: "full", ok: full }, { id: "size", ok: found && height >= .35 }, { id: "single", ok: people <= 1, warn: true }];
 }
+const CAMERA = "sport-coach-camera";
+/** The camera chosen last time: Telegram asks for permission at every opening of a camera, so the right one must open first. */
+function readFacing(): "user" | "environment" { try { return localStorage.getItem(CAMERA) === "user" ? "user" : "environment"; } catch { return "environment"; } }
 export class LiveSession {
  private stream: MediaStream | null = null; private engine: PoseEngine | null = null; private running = false; private busy = false;
- private facing: "user" | "environment" = "environment"; private last: Geo | null = null; private look: Look | null = null; private lookCanvas = document.createElement("canvas"); private readySince = 0; private announcedReady = false;
+ private facing: "user" | "environment" = readFacing(); private last: Geo | null = null; private look: Look | null = null; private lookCanvas = document.createElement("canvas"); private readySince = 0; private announcedReady = false;
  private state: "idle" | "countdown" | "recording" = "idle"; private recStart = 0; private samples: Sample[] = []; private recorder: MediaRecorder | null = null;
  private looked = 0; private chunks: BlobPart[] = []; private count = 0; private lastCount = 0; private timer: ReturnType<typeof setInterval> | null = null; private wake: { release(): Promise<void> } | null = null;
  private video = $<HTMLVideoElement>("live-video"); private canvas = $<HTMLCanvasElement>("live-overlay");
@@ -56,7 +59,7 @@ export class LiveSession {
   this.video.srcObject = this.stream; this.video.classList.toggle("mirror", this.facing === "user");
   await this.video.play().catch(() => undefined);
  }
- async switchCamera() { if (this.state === "recording") return; this.facing = this.facing === "user" ? "environment" : "user"; try { await this.startCamera(); } catch (e) { this.hooks.error(e); } }
+ async switchCamera() { if (this.state === "recording") return; this.facing = this.facing === "user" ? "environment" : "user"; try { localStorage.setItem(CAMERA, this.facing); } catch { /* private mode */ } try { await this.startCamera(); } catch (e) { this.hooks.error(e); } }
  private loop() {
   if (!this.running) return;
   const next = () => { const v = this.video as HTMLVideoElement & { requestVideoFrameCallback?: (cb: () => void) => number }; if (v.requestVideoFrameCallback) v.requestVideoFrameCallback(() => this.loop()); else requestAnimationFrame(() => this.loop()); };
