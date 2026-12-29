@@ -38,6 +38,9 @@ export class PoseEngine {
   const res = await this.request({ type: "frame", bitmap, timestamp: ts }, [bitmap]);
   return res.poses as Landmark[][];
  }
+ /** One person in a separate picture, outside the timeline. */
+ async find(bitmap: ImageBitmap): Promise<Landmark[][]> { return (await this.request({ type: "find", bitmap }, [bitmap])).poses as Landmark[][]; }
+ get closed(): boolean { return !!this.failed; }
  dispose() { this.worker.terminate(); this.fail(new EngineError("closed")); }
 }
 export const availableModels = (): ModelInfo[] => typeof __MODELS__ !== "undefined" && __MODELS__.length ? __MODELS__ : [{ id: "lite", file: "pose_landmarker_lite.task", bytes: 5777746 }];

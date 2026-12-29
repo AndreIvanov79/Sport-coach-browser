@@ -409,7 +409,7 @@ async function runAnalysis(target: File, src: Report["source"]) {
  let pin: Pin | null = null, asked = false, near: { x: number; y: number } | null = null;
  const ask = async (shots: Shot[], missed = false) => { asked = true; $("progress-section").hidden = true; const p = await askWho($("who"), shots, missed, signal, () => own.abort()); $("progress-section").hidden = false; return p; };
  try {
-  const data = await analyzeVideo(target, { fps, model, signal, durationOverride,
+  const data = await analyzeVideo(target, { fps, model, signal, durationOverride, pair: profile.id === "boxing",
    people: async shots => { const crowd = crowdedShots(shots); if (crowd.length) { pin = await ask(crowd); near = pin; } },
    progress: p => {
     const title = p.phase !== "frames" ? t(PHASES[p.phase]) : closeLook() ? stepTitle(1, "progress.body") : t("progress.frames"), s = p.sample;

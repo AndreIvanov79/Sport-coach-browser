@@ -1,7 +1,8 @@
 import type { ModelInfo, Sample } from "./types.ts";
 import { EngineError, PoseEngine } from "./engine.ts";
 import { lookPixels, sampleLooks } from "./core/appearance.ts";
-import type { Shot } from "./ui/who.ts";
+import { crowdedShots, type Shot } from "./ui/who.ts";
+import { Second } from "./pair.ts";
 export type Progress = { phase: "open" | "model" | "people" | "frames"; fraction: number; sample?: Sample };
 export type AnalysisResult = { samples: Sample[]; duration: number; elapsedMs: number; decode: string; delegate: string; interrupted: boolean; processedDuration: number };
 export class AnalysisAborted extends Error { constructor(public partial: AnalysisResult | null) { super("aborted"); this.name = "AbortError"; } }
@@ -81,7 +82,7 @@ export async function stills(file: File, moments: { time: number; people: Shot["
   return out;
  } finally { video.removeAttribute("src"); video.load(); URL.revokeObjectURL(url); }
 }
-export async function analyzeVideo(file: File, options: { fps: number; signal: AbortSignal; model: ModelInfo; durationOverride?: number; decode?: "auto" | "seek"; /** Time of each pose detection, ms (test page). */ timing?: (ms: number) => void; progress: (p: Progress) => void; /** Gets a few stills with the people in them before the long part; the analysis waits for it. */ people?: (shots: Shot[]) => Promise<void> }): Promise<AnalysisResult> {
+export async function analyzeVideo(file: File, options: { fps: number; signal: AbortSignal; model: ModelInfo; durationOverride?: number; decode?: "auto" | "seek"; /** Two athletes are usual here (boxing): the one the model misses is looked for. */ pair?: boolean; /** Time of each pose detection, ms (test page). */ timing?: (ms: number) => void; progress: (p: Progress) => void; /** Gets a few stills with the people in them before the long part; the analysis waits for it. */ people?: (shots: Shot[]) => Promise<void> }): Promise<AnalysisResult> {
  const started = performance.now(), url = URL.createObjectURL(file), host = document.createElement("div");
  // Kept in the document (tiny, transparent) so browsers present frames and fire requestVideoFrameCallback.
  host.style.cssText = "position:fixed;right:0;bottom:0;width:2px;height:2px;overflow:hidden;opacity:.01;pointer-events:none;z-index:-1";
@@ -104,7 +105,7 @@ export async function analyzeVideo(file: File, options: { fps: number; signal: A
    }
   }
  };
- let engine: PoseEngine | null = null;
+ let engine: PoseEngine | null = null, second: Second | null = null;
  const samples: Sample[] = []; let duration = 0, decode = "seek", usedPlay = false, usedSeek = false;
  const result = (interrupted: boolean): AnalysisResult => ({ samples, duration, elapsedMs: performance.now() - started, decode, delegate: engine?.delegate ?? "", interrupted, processedDuration: samples.length ? samples[samples.length - 1].time : 0 });
  const stop = () => engine?.dispose();
@@ -126,13 +127,16 @@ export async function analyzeVideo(file: File, options: { fps: number; signal: A
   let mode: "playback" | "seek" = "requestVideoFrameCallback" in HTMLVideoElement.prototype && options.decode !== "seek" ? "playback" : "seek";
   // The video plays at normal speed: faster playback skips frames, a different set each time, and the same video then gives other figures.
   if (options.people) {
-   const shots: Shot[] = [];
+   const shots: Shot[] = []; second = options.pair ? new Second(engine) : null;
    for (let n = 0; n < PROBES; n++) {
     if (options.signal.aborted) throw abortError();
     options.progress({ phase: "people", fraction: 0 });
     const time = await seekTo(video, duration * (n + .5) / PROBES, draw, options.signal), image = document.createElement("canvas"); image.width = canvas.width; image.height = canvas.height; image.getContext("2d")!.drawImage(canvas, 0, 0);
-    shots.push({ time, image, people: await engine.detect(await createImageBitmap(canvas), 0) });
+    const seen = await engine.detect(await createImageBitmap(canvas), 0);
+    shots.push({ time, image, people: second ? await second.complete(canvas, seen) : seen, seen: seen.length });
    }
+   // Alone in the video: the rest goes at full speed, without the second look.
+   if (!crowdedShots(shots).length) second = null;
    await options.people(shots);
    if (options.signal.aborted) throw abortError();
    await seekTo(video, 0, () => undefined, options.signal);
@@ -182,7 +186,7 @@ export async function analyzeVideo(file: File, options: { fps: number; signal: A
    if (samples.length && time <= samples[samples.length - 1].time + 1e-6) continue;
    const bitmap = await createImageBitmap(canvas);
    if (options.signal.aborted) { bitmap.close(); throw abortError(); }
-   const t0 = performance.now(), poses = await engine.detect(bitmap, time * 1000); options.timing?.(performance.now() - t0);
+   const t0 = performance.now(), first = await engine.detect(bitmap, time * 1000), poses = second ? await second.complete(canvas, first) : first; options.timing?.(performance.now() - t0);
    const px = poses.length ? lookPixels(lookCanvas, canvas, canvas.width, canvas.height) : null;
    const sample: Sample = { time, width, height, landmarks: poses[0] ?? [], candidates: poses, looks: px ? sampleLooks(px, poses) : undefined, people: poses.length, reason: poses.length ? undefined : "no-pose" };
    samples.push(sample);

@@ -6,7 +6,7 @@ import { esc, formatTime } from "./dom.ts";
 import { PEOPLE } from "./overlay.ts";
 import type { Pin } from "./picker.ts";
 /** A still from the video with everyone found in it (landmarks as fractions of the picture). */
-export type Shot = { time: number; image: HTMLCanvasElement; people: Landmark[][] };
+export type Shot = { time: number; image: HTMLCanvasElement; people: Landmark[][]; /** How many of them the first look found. */ seen?: number };
 /** A person this much smaller than the largest one is in the background and is not worth a question. */
 const SMALL = .4, SHARE = .15, CLEAR = 5;
 type Person = NonNullable<ReturnType<typeof personGeometry>>;
@@ -18,7 +18,9 @@ const covered = (list: Person[]) => { let worst = 0; for (const a of list) for (
 /** Stills with several people, the least overlapped first; empty when one still is all there is (a passer-by, a ghost). */
 export function crowdedShots(shots: Shot[], atLeast = 2): Shot[] {
  const list = shots.map(s => ({ s, people: crowd(s.people, s.image.width, s.image.height) })).filter(q => q.people.length > 1);
- return list.length < atLeast ? [] : list.sort((a, b) => covered(a.people) - covered(b.people)).slice(0, CLEAR).map(q => q.s);
+ // One more still is asked for when the others were found only by the second look (pair.ts).
+ const enough = list.length > atLeast || (list.length === atLeast && list.filter(q => (q.s.seen ?? 2) > 1).length >= atLeast);
+ return !enough ? [] : list.sort((a, b) => covered(a.people) - covered(b.people)).slice(0, CLEAR).map(q => q.s);
 }
 /** Several people for a good part of the finished analysis. */
 export const crowdedReport = (r: Report) => { const seen = r.samples.filter(s => s.candidates?.length); return seen.length > 0 && seen.filter(s => crowd(s.candidates!, s.width, s.height).length > 1).length >= SHARE * seen.length; };
